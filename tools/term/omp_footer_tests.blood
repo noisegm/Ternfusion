@@ -79,14 +79,16 @@ test "native send and streaming stop share the same right inset and control boun
     }
 }
 
-test "chat screens share a clipped dark fade without tinting light profiles" {
+test "chat screens share a flat default ground and preserve the custom dark fade" {
     let paper = ui.terminal.Theme.light()
     let light = bt_omp_backdrop(ChPalette { bg: paper.bg, fg: paper.fg, is_dark: false, focused: true })
     assert light.clip_children && light.gradient is .None
     let night = ui.terminal.Theme.dark()
     let dark = bt_omp_backdrop(ChPalette { bg: night.bg, fg: night.fg, is_dark: true, focused: true })
     assert dark.clip_children && dark.bg is .Some(_)
-    if dark.gradient is .Some(g) {
+    assert dark.gradient is .None
+    let custom = bt_omp_backdrop(ChPalette { bg: night.bg, fg: night.fg, is_dark: true, focused: true, themed: true })
+    if custom.gradient is .Some(g) {
         assert g.vertical && g.rim_alpha == 0.0
     } else { assert false }
 }

@@ -25,7 +25,7 @@ priv fn bt_setting_known(key: str) -> bool {
 priv fn bt_setting_page(key: str) -> str {
     match key {
         "start_folder" | "shell" | "new_tabs_in_home" | "copy_on_select" | "link_click" | "web_links" => "General",
-        "update_check" | "focus_follows_mouse" | "new_pane_program" | "block_placement" | "tab_edge" => "General",
+        "language" | "relayout_on_close" | "update_check" | "focus_follows_mouse" | "new_pane_program" | "block_placement" | "tab_edge" => "General",
         "bring_waiting" | "chat_style" | "fold_work" | "fold_finished_work" | "fold_thinking" | "thought_lines" | "agent_model" | "agent_engine" | "agent_opens" => "Agents",
         "context_line" | "live_gain" | "live_noise" | "live_echo" | "live_input" => "Agents",
         "live_output" | "keep_composer_open" | "notify_attention" | "notify_finished" | "dock_badge" | "sound_in_front" | "hibernate_idle" => "Agents",

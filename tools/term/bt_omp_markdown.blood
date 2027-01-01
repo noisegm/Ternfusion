@@ -46,6 +46,28 @@ priv fn bt_md_file(text: str) -> str {
     text.clone()
 }
 
+/// Keep punctuation that belongs to a sentence outside a bare web link.
+/// Explicit Markdown destinations and inline code are handled separately.
+priv fn bt_md_web_end(raw: str, at: u64) -> Option<u64> {
+    if at > 0u64 {
+        let prev = raw.byte(at - 1u64)
+        if prev > 32u8 && prev != '(' && prev != '<' { return .None }
+        if prev == '(' && at > 1u64 && raw.byte(at - 2u64) == ']' { return .None }
+    }
+    if !raw[at..raw.len()].starts_with("https://") && !raw[at..raw.len()].starts_with("http://") { return .None }
+    let end = at
+    let depth = 0u64
+    while end < raw.len() {
+        let b = raw.byte(end)
+        if b <= 32u8 || b == '<' || b == '>' || b == 34u8 || b == 96u8 { break }
+        if b == '(' { depth += 1 }
+        if b == ')' { if depth == 0u64 { break }; depth -= 1 }
+        end += 1
+    }
+    while end > at && (raw.byte(end - 1u64) == '.' || raw.byte(end - 1u64) == ',' || raw.byte(end - 1u64) == ';') { end -= 1 }
+    if bt_web_target(raw[at..end]) { .Some(end) } else { .None }
+}
+
 /// Parse complete inline spans before wrapping. This preserves styling and
 /// click targets across physical rows without modifying the provider text.
 priv fn bt_md_inline(raw: str, face: u8) -> (str, Vec<BtThoughtRun>) {
@@ -59,6 +81,18 @@ priv fn bt_md_inline(raw: str, face: u8) -> (str, Vec<BtThoughtRun>) {
             text.push(raw[plain..i])
             plain = i + 1
             i += 2
+            continue
+        }
+        if b == 'h' && bt_md_web_end(raw, i) is .Some(end) {
+            if plain < i {
+                text.push(raw[plain..i])
+                runs.push(BtThoughtRun { end: text.len(), face })
+            }
+            let url = raw[i..end].clone()
+            text.push(url)
+            runs.push(BtThoughtRun { end: text.len(), face, href: url.clone() })
+            plain = end
+            i = end
             continue
         }
         if b == '[' && (i == 0 || raw.byte(i - 1) != '!') && bt_md_link(raw, i) is .Some(link) {
@@ -294,7 +328,8 @@ priv fn bt_markdown_rows(mut rows: Vec<BtOmpRow>, event: BtOmpEvent, cols: u64) 
         }
         if !fence.is_empty() {
             raw.push(line.clone())
-            bt_event_line(mut rows, "code", line, event.state, cols)
+            let language = rows[header].text.clone()
+            bt_event_line(mut rows, "code", line, event.state, cols, language)
         } else {
             if line.contains("|") && i + 1 < lines.len() && lines[i + 1].contains("|") {
                 let end = bt_md_table(mut rows, lines, i, cols, event.state)
@@ -441,7 +476,7 @@ priv fn bt_markdown_row(mut v: ui.View<BtMsg>, pal: ChPalette, at: u64, row: BtO
     let linked = false
     for run in line.runs { if !run.href.is_empty() || !run.file.is_empty() { linked = true; break } }
     let muted = ch_role(pal, .T3)
-    let accent = ch_role(pal, .Accent)
+    let accent = ch_or(pal, 0x00B4FF, 0x006C9A, ch_role(pal, .Accent))
     let size = bt_md_size(kind, row.gutter)
     // Move the cap-height center down a point without changing scroll anchors.
     let leading = if heading && row.first { 2.0f32 } else { 0.0f32 }

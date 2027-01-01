@@ -4,7 +4,7 @@ namespace bterm
 /// The meter takes 12 pt. Place the 22 pt line at y=14 so the caret
 /// center stays 25 pt below the card top at any backing scale.
 priv const BT_DRAFT_PAD_X: f32 = 7.0
-priv const BT_DRAFT_PAD_Y: f32 = 2.0
+priv const BT_DRAFT_PAD_Y: f32 = 6.0
 priv const BT_DRAFT_LINE: f32 = 22.0
 priv const BT_DRAFT_SIZE: f32 = 14.0
 
@@ -51,7 +51,7 @@ priv fn bt_omp_draft_view(mut v: ui.View<BtMsg>, home: BtOmp, box: BtOmpLayout, 
                 } else {
                     if !home.before.is_empty() { v.text("before", bt_draft_tail(home.before, box.width), input) }
                     v.rect("cursor", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 18.2 }, style: cursor })
-                    if empty && !prediction { v.text("hint", "What are we cooking?", dim) }
+                    if empty && !prediction { v.text("hint", home.hint.clone(), dim) }
                     if !home.after.is_empty() { v.text_box("after", home.after.clone(), .Fill, .Hug, input) }
                     if prediction {
                         let suggested = bt_omp_text(mut v, ch_role(pal, .T3), BT_DRAFT_SIZE, BT_THOUGHT_FACE)

@@ -226,7 +226,7 @@ priv fn bt_omp_key(mut app: BtApp, wi: u64, ev: ui.engine.HostEvent, mux: view B
 priv fn bt_omp_wheel(mut app: BtApp, win_id: u64, at: LyPaneRect, ev: ui.engine.HostEvent, mux: view BtMux) -> bool needs { pty.PtySys, std.os.Libc, std.Log } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     let .Some(pi) = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), at.pane) else { return false }
-    let surface = bt_omp_surface(app.wins[wi].model, pi, at.rect.w, at.rect.h) ?? return false
+    let surface = bt_render_surface(app.wins[wi].model, pi, at.rect.w, at.rect.h) ?? return false
     if surface is .Home { .. } && app.wins[wi].model.panes[pi].omp_review.pages.is_empty() { return false }
     if surface is .Chat(chat) && chat.editor.events.is_empty() && app.wins[wi].model.panes[pi].omp_review.pages.is_empty() { return false }
     let speed = app.cfg.scroll_speed
@@ -651,7 +651,7 @@ priv fn bt_draw_pane(m: BtWinModel, window: ChPalette, pane: PaneId, w: f32, h: 
     let head: f32 = bt_head_h(m, h)
     let bar: f32 = bt_bar_h(m.panes[pi].reports, w, h)
     let tmux: f32 = bt_tmux_line_h(m, pane, h)
-    if bt_omp_surface(m, pi, w, h) is .Some(surface) {
+    if bt_render_surface(m, pi, w, h) is .Some(surface) {
         if !m.panes[pi].omp_review.pages.is_empty() && !(surface is .Picker(_)) {
             v.stack("review_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 let busy = match surface { .Chat(chat) => chat.busy, _ => false }

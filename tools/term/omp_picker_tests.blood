@@ -129,7 +129,7 @@ test "the Home chooser stays below the draft and one section has no heading or d
     t.feed_str("\x1b[?1049h\x1b[H\x1b[2Jomp · Blood | model | 1\r\nSearch: \r\n> loopback/test | Current | 128k | free\r\nScope: 1|0|high|0|loopback\r\nRoles: default,smol,slow,tiny,memory\r\nNames: Fixture")
     let .Some(p) = bt_omp_picker(t, 1200.0, 760.0) else { assert false; return }
     let box = bt_picker_box(p, 1200.0, 760.0)
-    assert p.home_bottom == 448.0 && box.top == 456.0 && box.bottom == 752.0
+    assert p.home_bottom == 445.0 && box.top == 453.0 && box.bottom == 752.0
     assert box.side == 232.0 && box.right == 8.0 && bt_picker_rail(p, 1200.0) == 440.0
     assert !bt_models_grouped(p) && p.rows[0].name == "Fixture"
     assert bt_omp_picker_press(p, 326.0, box.top + 48.0, 1200.0, 760.0) == "\x1b[98;0~"

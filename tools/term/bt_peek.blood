@@ -1,7 +1,7 @@
 namespace bterm
 
 priv fn bt_peek_h(m: BtWinModel) -> f32 {
-    if m.peek { std.f32.min(196.0, m.win_h * 0.38) } else { 0.0 }
+    if m.peek { std.f32.min(197.0, m.win_h * 0.38) } else { 0.0 }
 }
 
 /// Show live terminal text without touching scrollback or switching tabs.
@@ -16,16 +16,20 @@ priv fn bt_draw_peek(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
             let tab = m.ws.tabs[i]
             let title = bt_tab_label(m, tab, i)
             let selected = m.peek_at == i
-            let edge = if selected { ch_accent(pal, 1.0) } else { ch_line(pal, 0.15) }
+            let edge = if selected { ch_or(pal, 0x00B4FF, 0x0084C4, ch_accent(pal, 1.0)) } else { ch_line(pal, 0.15) }
             v.col_ix(i, ui.Box { w: .Fixed { pt: std.f32.min(234.0, std.f32.max(1.0, m.win_w - 12.0)) }, h: .Fill, gap: 6.0 }) { mut v =>
                 v.on_click(.PeekTab(i))
                 v.describe(ch_selection(selected), title)
-                v.col("preview", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0), style: v.style(ui.Style { bg: .Some(ch_role(pal, .Bg6)), border: .Some(edge), border_w: 1.0, radius: 10.0, clip_children: true }) }) { mut v =>
+                v.col("preview", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0), style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x151820, 0xFFFFFF, ch_role(pal, .Bg6))), border: .Some(edge), border_w: 1.0, radius: 10.0, clip_children: true }) }) { mut v =>
                     if bt_find_pane_idx(m.panes.view_of(), tab.focused) is .Some(pi) {
                         v.text_box("terminal", bt_view_text(m.panes[pi].state.term), .Fill, .Hug, preview)
                     }
                 }
-                v.text_box("name", title, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_MEDIUM))
+                v.row("caption", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+                    if bt_agent_tab(m, tab) { bt_render_tab_mark(mut v, pal) }
+                    else { ch_symbol(mut v, "terminal", 14.0, 11.0, ch_quiet(pal)) }
+                    v.text_box("name", title, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_MEDIUM))
+                }
             }
         }
     }

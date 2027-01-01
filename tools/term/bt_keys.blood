@@ -204,6 +204,8 @@ priv fn bt_tern_keymap(platform: ui.terminal.HostPlatform) -> BtKeymap {
         if km_parse_chord(chord, platform) is .Some(c) { chords.push(c) }
         tern.push(BtKeybind { chord, action: action.clone() })
     }
+    let tap = if platform is tview.HostPlatform.MacOs { "tap:cmd" } else { "tap:ctrl" }
+    tern.push(BtKeybind { chord: "$tap>$tap", action: "agent_ask" })
     let km: BtKeymap = km_default(platform)
     km_apply(mut km, platform, tern.view_of())
     let shown: Vec<BtBinding> = Vec.new<BtBinding>()
@@ -222,6 +224,17 @@ priv fn bt_keymap_for(platform: ui.terminal.HostPlatform, cfg: BtConfig) -> BtKe
     km
 }
 
+/// A single modifier release must never consume the next ordinary key.
+priv fn bt_expire_tap(mut extra: BtExtra, now_ns: u64, chord: BtChord, km: BtKeymap) {
+    if extra.tap_deadline_ns == 0u64 { return }
+    let expired = now_ns > extra.tap_deadline_ns
+    extra.tap_deadline_ns = 0
+    if expired { extra.pending.clear(); return }
+    if bt_sequence_step(km.sequences.view_of(), extra.pending.view_of(), chord) is .Nothing {
+        extra.pending.clear()
+    }
+}
+
 /// Takes a key that belongs to a sequence or to a recording. A `true` means that
 /// no one else is to see it, nor the text that follows it.
 priv fn bt_take_key(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
@@ -238,6 +251,7 @@ priv fn bt_take_key(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: v
         app.extra.swallow = false
         chord = bt_chord_of(ev, app.platform) ?? return false
     }
+    bt_expire_tap(mut app.extra, now_ns, chord, app.keymap)
     let bare: bool = !chord.ctrl && !chord.alt && !chord.shift && !chord.super_key
     if !app.extra.recording.is_empty() {
         app.extra.swallow = true
@@ -270,6 +284,11 @@ priv fn bt_take_key(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: v
     match bt_sequence_step(app.keymap.sequences.view_of(), app.extra.pending.view_of(), chord) {
         .More => {
             app.extra.pending.push(chord)
+            if chord.key < 0i32 && app.extra.pending.len() == 1u64 {
+                app.extra.tap_deadline_ns = now_ns + 450000000u64
+                app.extra.swallow = false
+                return true
+            }
             app.extra.swallow = true
             bt_set_toast(mut app, win_id, "${bt_chord_word(chord)} …", now_ns)
             true

@@ -4,6 +4,10 @@ namespace bterm
 /// None of these sends editor key sequences into the foreground process.
 priv fn bt_settings_extra_actions() -> Vec<BtDo> {
     [
+        BtDo { name: "clone_repository", title: "Clone repository…", group: "Git" },
+        BtDo { name: "create_repository", title: "Create repository…", group: "Git" },
+        BtDo { name: "carly_tasks", title: "Carly: Scheduled tasks", group: "Agents" },
+        BtDo { name: "connect_mobile", title: "Connect from mobile…", group: "Tabs and sessions" },
         BtDo { name: "switch_host", title: "Switch host…", group: "Tabs and sessions" },
         BtDo { name: "peek_tabs", title: "Peek at tabs", group: "Tabs and sessions" },
         BtDo { name: "focus_file_tree", title: "Focus file tree", group: "Files" },
@@ -59,7 +63,9 @@ priv fn bt_settings_extra_actions() -> Vec<BtDo> {
     ]
 }
 
-priv const BT_TOOL_QUESTIONS: [(str, str); 5] = [
+priv const BT_TOOL_QUESTIONS: [(str, str); 7] = [
+    ("clone_repository", "Clone repository from: "),
+    ("create_repository", "Create repository in: "),
     ("open_board", "Board path: "),
     ("open_database", "SQLite database path: "),
     ("open_notebook", "Notebook path: "),
@@ -194,6 +200,14 @@ priv fn bt_settings_run_action(mut app: BtApp, win_id: u64, name: str, mux: view
             } else { bt_set_toast(mut app, win_id, "Select a file or folder first", now_ns) }
         },
         "focus_files" => bt_files_toggle(mut app, win_id, true, mux, now_ns),
+        "carly_tasks" => bt_look_open(mut app, win_id, ["assistant"], mux, now_ns),
+        "connect_mobile" => {
+            if app.keep_bin.is_empty() { bt_set_toast(mut app, win_id, "Install keep to pair a mobile device", now_ns) }
+            else {
+                let words: Vec<str> = [app.keep_bin.clone(), "serve", "--pair"]
+                let _ = bt_run_beside(mut app, win_id, bt_login_line(words.view_of()), true, mux, now_ns)
+            }
+        },
         "new_files_block" => bt_look_open(mut app, win_id, [], mux, now_ns),
         "new_git_block" => bt_look_open(mut app, win_id, ["changes"], mux, now_ns),
         "open_carly_memory" => {
@@ -241,12 +255,71 @@ priv fn bt_host_entries(mut m: BtWinModel, hosts: Vec<BtHost>) {
     m.host_picker = true
     m.host_choices = hosts.clone()
     let here = if m.platform is ui.terminal.HostPlatform.MacOs { "Mac    This Mac" } else { "Local    This computer" }
-    m.palette_entries.push(BtPaletteEntry { title: "$here · current", category: "Hosts", shortcut: "", action: .SelectTab(m.ws.active), theme_idx: .None })
+    let count = bt_session_count(m.others, m.session)
+    let sessions = if count == 1u64 { "1 session" } else { "$count sessions" }
+    m.palette_entries.push(BtPaletteEntry { title: "$here · $sessions · current", category: "Hosts", shortcut: "", action: .SelectTab(m.ws.active), theme_idx: .None })
     for i in 0u64..m.host_choices.len() {
         let h = m.host_choices[i]
         m.palette_entries.push(BtPaletteEntry { title: ch_sanitize_title_bounded("${h.name}    ${h.at}", 256), category: "Hosts", shortcut: "", action: .SelectHost(i), theme_idx: .None })
     }
     if bt_do_named("add_remote_host") is .Some(add) {
-        m.palette_entries.push(BtPaletteEntry { title: "Add remote host…", category: "Add", shortcut: if m.platform is ui.terminal.HostPlatform.MacOs { "⌃⌘N" } else { "" }, action: add, theme_idx: .None })
+        m.palette_entries.push(BtPaletteEntry { title: "Add remote host…    an address or a tailnet peer", category: "Add", shortcut: if m.platform is ui.terminal.HostPlatform.MacOs { "⌃⌘N" } else { "" }, action: add, theme_idx: .None })
     }
+    if bt_do_named("connect_mobile") is .Some(connect) {
+        m.palette_entries.push(BtPaletteEntry { title: "Connect from mobile…    scan a code with your phone", category: "Add", shortcut: "", action: connect, theme_idx: .None })
+    }
+}
+
+/// Keep pasted URLs and folders as a single argument, separate from Git options.
+priv fn bt_repository_args(name: str, value: str) -> Vec<str> {
+    let path = value.trim().clone()
+    if path.is_empty() || path.starts_with("-") { return [] }
+    match name {
+        "clone_repository" => ["git", "clone", "--", path],
+        "create_repository" => ["git", "init", "--", path],
+        _ => [],
+    }
+}
+
+/// Build the default groups using real action IDs and user-configured shortcuts.
+/// Search, clicks and keyboard activation all retain the same catalog indices.
+priv fn bt_command_groups(platform: ui.terminal.HostPlatform, km: BtKeymap) -> Vec<BtPaletteEntry> {
+    let all = km_palette_entries_for(platform, km)
+    let ordered: Vec<BtPaletteEntry> = []
+    let names = bt_do_list()
+    for key in ["clone_repository", "create_repository", "new_tab", "agent_ask", "assistant", "carly_tasks", "new_carly_block", "switch_session"] {
+        for e in all {
+            let matches = match e.action {
+                .NewTab => key == "new_tab",
+                .Do(i) => i < names.len() && names[i].name == key,
+                _ => false,
+            }
+            if !matches { continue }
+            let item = e.clone()
+            item.category = if key == "clone_repository" || key == "create_repository" { "Git" } else { "Commands" }
+            item.title = match key {
+                "new_tab" => "New tab",
+                "agent_ask" => "Ask Carly…",
+                "assistant" => "Carly: New conversation",
+                _ => e.title.clone(),
+            }
+            if key == "agent_ask" && item.shortcut.is_empty() {
+                for seq in km.sequences {
+                    if seq.action != item.action || seq.keys.len() != 2u64 || seq.keys[0] != seq.keys[1] { continue }
+                    let tap = bt_chord_word(seq.keys[0])
+                    if tap == "tap:cmd" { item.shortcut = "⌘, ⌘" }
+                    if tap == "tap:ctrl" { item.shortcut = "Ctrl, Ctrl" }
+                }
+            }
+            ordered.push(move item)
+            break
+        }
+    }
+    let first = ordered.len()
+    for e in all {
+        let seen = false
+        for i in 0u64..first { if ordered[i].action == e.action { seen = true; break } }
+        if !seen { ordered.push(e.clone()) }
+    }
+    ordered
 }

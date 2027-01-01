@@ -5,7 +5,7 @@ priv struct BtFileItem { row: look.Row, level: u64 = 0, expanded: bool = false }
 priv struct BtFiles {
     root: str = "", rows: Vec<BtFileItem> = [], at: u64 = 0, top: u64 = 0,
     review: BtReview = BtReview {},
-    focused: bool = false, wheel: BtOmpWheel = BtOmpWheel {}
+    focused: bool = false, navigated: bool = false, wheel: BtOmpWheel = BtOmpWheel {}
 }
 
 priv fn bt_files_w(m: BtWinModel) -> f32 {
@@ -62,6 +62,7 @@ priv fn bt_files_section(mut f: BtFiles, name: str) needs { look.Disk } {
 }
 
 priv fn bt_files_step(mut f: BtFiles, delta: i64, count: u64) {
+    f.navigated = true
     f.at = std.num.clamp(f.at.to_i64() + delta, 0, f.rows.len().saturating_sub(1u64).to_i64()).to_u64()
     f.top = std.num.clamp(f.top, (f.at + 1).saturating_sub(count), f.at)
 }
@@ -109,6 +110,7 @@ priv fn bt_files_toggle(mut app: BtApp, win_id: u64, focus: bool, mux: view BtMu
         let root = std.sys.Fs.resolve(path) ?? path.clone()
         app.wins[wi].model.files = BtFiles { root: root.clone(), rows: bt_files_list(root, root, 0) }
     } else if !focus { app.wins[wi].model.files = BtFiles {} }
+    else { app.wins[wi].model.files.navigated = true }
     app.wins[wi].model.files.focused = focus
     if focus { app.wins[wi].model.desk_focused = false }
     bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
@@ -141,25 +143,30 @@ priv fn bt_draw_files(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
         else if f.review.tab == 0 { "Changes" } else { "Branches" }
     let count = bt_files_count(m)
     let dim = ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_REGULAR)
-    v.col("files", ui.Box { w: .Fixed { pt: bt_files_w(m) }, h: .Fill, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        v.row("root", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0 }) { mut v =>
+    v.col("files", ui.Box { w: .Fixed { pt: bt_files_w(m) }, h: .Fill, pad: ui.Insets.xy(4.0, 0.0), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.row("root", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, pad: ui.Insets.xy(5.0, 0.0), align: .Center, gap: 6.0 }) { mut v =>
             bt_omp_icon(mut v, "folder", "▱", ch_quiet(pal))
             v.text_box("folder", caption, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_MEDIUM))
             ch_bar_button(mut v, "close_files", pal, "sidebar.left", "Hide Files", .Toolbar(.ShowFiles), 26.0, 14.0)
         }
         for i in f.top..std.num.min(f.rows.len(), f.top + count) {
             let item = f.rows[i]
-            let active = f.focused && i == f.at
+            let active = f.focused && f.navigated && i == f.at
             let folder = item.row.place is .Folder(_)
-            let style = v.style(ui.Style { radius: 6.0, clip_children: true, hover_bg: .Some(ch_fill(pal, 0.10, 0.06)), bg: .Some(if active { ch_tint(pal, .Accent, 0.18, 0.12) } else { ui.Color.clear() }) })
-            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(6.0 + item.level.to_f32() * 14.0, 0.0), style }) { mut v =>
+            let style = v.style(ui.Style {
+                radius: 6.0, clip_children: true, hover_bg: .Some(ch_fill(pal, 0.10, 0.06)),
+                border: if active { .Some(ch_or(pal, 0x1479A6, 0x3A89BB, ch_role(pal, .Accent))) } else { .None },
+                border_w: if active { 1.0 } else { 0.0 },
+                bg: .Some(if active { ch_or(pal, 0x2D3139, 0xDDE6F2, ch_tint(pal, .Accent, 0.18, 0.12)) } else { ui.Color.clear() })
+            })
+            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(12.0 + item.level.to_f32() * 14.0, 0.0), style }) { mut v =>
                 v.on_click(.FilesRow(i))
                 v.describe(ch_selection(active), item.row.text.clone())
                 if folder { v.text("toggle", if item.expanded { "⌄" } else { "›" }, dim) }
                 else { v.spacer("indent", .Fixed { pt: 6.0 }, .Hug) }
-                bt_omp_icon(mut v, if folder { "folder" } else { "doc" }, if folder { "▱" } else { "▤" }, ch_quiet(pal))
+                bt_omp_icon(mut v, if folder { "folder" } else { "doc" }, if folder { "▱" } else { "▤" }, if active { ch_role(pal, .Accent) } else { ch_quiet(pal) })
                 let label = item.row.text
-                v.text_box("name", if folder && label.ends_with("/") { label[0..label.len() - 1].clone() } else { label.clone() }, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 12.0, ui.FACE_REGULAR))
+                v.text_box("name", if folder && label.ends_with("/") { label[0..label.len() - 1].clone() } else { label.clone() }, .Fill, .Hug, ch_text_style(mut v, if active { ch_ink(pal) } else { ch_muted(pal) }, 12.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
             }
         }
     }

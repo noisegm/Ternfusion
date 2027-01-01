@@ -36,3 +36,172 @@ test "slide fades are capped at half of the interval" {
     assert bt_slide_duration(1400.0, 1.0) == 500_000_000u64
     assert bt_slide_duration(0.0, 30.0) == 0u64
 }
+
+test "Blood renderer applies session deltas without enabling terminal input" {
+    let term = vt.Terminal.new(22u64, 96u64)
+    term.feed_str("\x1b_tsp;o;{\"id\":\"test\",\"mode\":\"inline\",\"role\":\"omp.session\"}\x1b\\")
+    term.feed_str("\x1b_tsp;f;{\"sf\":\"test\",\"s\":1,\"ops\":[[\"add\",\"main\",\"test\",null,{\"id\":\"main\",\"k\":\"col\",\"p\":{},\"c\":[{\"id\":\"logo\",\"k\":\"text\",\"p\":{\"role\":\"omp.welcome.version\",\"spans\":[{\"t\":\"v2\"}]},\"c\":[]},{\"id\":\"input\",\"k\":\"editor\",\"p\":{\"text\":\"/\",\"cursor\":1},\"c\":[]},{\"id\":\"overlay\",\"k\":\"overlay\",\"p\":{\"role\":\"omp.autocomplete\"},\"c\":[{\"id\":\"list\",\"k\":\"list\",\"p\":{\"selected\":\"b\"},\"c\":[{\"id\":\"a\",\"k\":\"item\",\"p\":{\"label\":[{\"t\":\"add\"}],\"detail\":[{\"t\":\"Description\"}]},\"c\":[]},{\"id\":\"b\",\"k\":\"item\",\"p\":{\"label\":[{\"t\":\"build\"}],\"detail\":[{\"t\":\"Description\"}]},\"c\":[]},{\"id\":\"c\",\"k\":\"item\",\"p\":{\"label\":[{\"t\":\"check\"}],\"detail\":[{\"t\":\"Description\"}]},\"c\":[]}]}]}]}]]}\x1b\\")
+
+    let .Some(first) = term.sink.session_surface() else { assert false; return }
+    assert first.version == "v2" && first.text == "/"
+    assert first.choices.len() == 3
+    assert !term.sink.tsp_enabled && term.sink.tsp_pending.is_empty()
+    term.feed_str("\x1b_tsp;f;{\"sf\":\"test\",\"s\":2,\"ops\":[[\"set\",\"input\",{\"cursor\":2}],[\"text\",\"input\",\"append\",\"b\"],[\"del\",\"c\"],[\"move\",\"b\",\"list\",\"a\"],[\"set\",\"list\",{\"selected\":\"a\"}],[\"set\",\"b\",{\"label\":[{\"t\":\"b\"},{\"t\":\"uild\"}]}]]}\x1b\\")
+
+    let .Some(second) = term.sink.session_surface() else { assert false; return }
+    let home = bt_session_view(second, "/project")
+    assert home.before == "/b" && home.after.is_empty()
+    assert home.items.len() == 2 && home.items[0].name == "build"
+    assert home.selected == 1 && home.items[1].selected
+    assert home.items[0].summary == "Description"
+    term.feed_str("\x1b_tsp;f;{\"sf\":\"test\",\"s\":3,\"ops\":[[\"del\",\"overlay\"]]}\x1b\\")
+
+    let .Some(third) = term.sink.session_surface() else { assert false; return }
+    assert third.choices.is_empty()
+    term.feed_str("\x1b_tsp;x;{\"id\":\"test\"}\x1b\\")
+
+    assert term.sink.session_surface() is .None
+    assert !term.sink.tsp_enabled && term.sink.tsp_pending.is_empty()
+}
+
+test "Blood renderer keeps Unicode cursor, context and menu within the pane" {
+    let surface = vt.SessionSurface { text: "🩸é界", cursor: 3, percent: "8%", total: "1M" }
+    let home = bt_session_view(surface, "")
+    assert home.before == "🩸é" && home.after == "界"
+    assert home.context_pct == .Some(8u64) && home.context == "1M"
+    for i in 0u64..17u64 {
+        home.items.push(BtOmpItem { name: "row $i", summary: "", state: "", selected: i == 16 })
+    }
+    home.selected = 16
+    let .Some(box) = bt_omp_layout(home, 1038.0, 639.0) else { assert false; return }
+    assert box.width == 736.0 && box.left == 151.0 && box.top == 246.0
+    assert box.count == 10 && box.start == 7
+    assert bt_omp_layout(home, 240.0, 300.0) is .None
+}
+
+test "Blood renderer streams a transcript and drops deleted messages" {
+    let term = vt.Terminal.new(22u64, 96u64)
+    term.feed_str("\x1b_tsp;o;{\"id\":\"test\",\"mode\":\"inline\",\"role\":\"omp.session\"}\x1b\\")
+    term.feed_str("\x1b_tsp;f;{\"sf\":\"test\",\"s\":1,\"ops\":[[\"add\",\"main\",\"test\",null,{\"id\":\"main\",\"k\":\"col\",\"p\":{},\"c\":[{\"id\":\"input\",\"k\":\"editor\",\"p\":{\"cursor\":0},\"c\":[]},{\"id\":\"u\",\"k\":\"card\",\"p\":{\"role\":\"omp.user\"},\"c\":[{\"id\":\"question\",\"k\":\"md\",\"p\":{\"text\":\"Question\"},\"c\":[]}]},{\"id\":\"a\",\"k\":\"col\",\"p\":{\"role\":\"omp.assistant\"},\"c\":[{\"id\":\"thought\",\"k\":\"section\",\"p\":{},\"c\":[{\"id\":\"private\",\"k\":\"md\",\"p\":{\"text\":\"internal\"},\"c\":[]}]},{\"id\":\"answer\",\"k\":\"md\",\"p\":{\"text\":\"Ans\"},\"c\":[]}]}]}]]}\x1b\\")
+    term.feed_str("\x1b_tsp;f;{\"sf\":\"test\",\"s\":2,\"ops\":[[\"text\",\"answer\",\"append\",\"wer\"]]}\x1b\\")
+
+    let .Some(session) = term.sink.session_surface() else { assert false; return }
+    let home = bt_session_view(session, "")
+    assert home.events.len() == 2
+    assert home.events[0].text == "Question" && home.events[0].kind == "user"
+    assert home.events[1].text == "Answer" && home.events[1].kind == "reply"
+    let .Some(chat) = bt_omp_chat(term, "", 1040.0, 640.0, .None, .None, "reader", true, .Some(home)) else { assert false; return }
+    assert !chat.rows.is_empty()
+    term.feed_str("\x1b_tsp;f;{\"sf\":\"test\",\"s\":3,\"ops\":[[\"del\",\"a\"]]}\x1b\\")
+
+    let .Some(end) = term.sink.session_surface() else { assert false; return }
+    assert end.messages.len() == 1
+    assert term.sink.tsp_pending.is_empty()
+}
+
+test "Blood renderer groups repository and assistant actions without duplicating them" {
+    let m = cht_model()
+    let km = bt_keymap_for(m.platform, m.cfg)
+    let items = bt_command_groups(m.platform, km)
+    assert items.len() == km_palette_entries_for(m.platform, km).len()
+    assert items[0].category == "Git" && items[0].title == "Clone repository…"
+    assert items[1].title == "Create repository…" && items[2].action is .NewTab
+    assert items[3].title == "Ask Carly…" && items[4].title == "Carly: New conversation"
+    assert items[5].title == "Carly: Scheduled tasks" && items[6].title == "New Carly block"
+    assert items[7].title == "Switch session…"
+    let n = 0u64
+    for e in items { if e.action is .NewTab { n += 1u64 } }
+    assert n == 1u64
+    let args = bt_repository_args("create_repository", "my folder")
+    assert args.len() == 4u64 && args[2] == "--" && args[3] == "my folder"
+    assert bt_repository_args("clone_repository", "--help").is_empty()
+}
+
+test "Blood renderer host picker resolves both add actions after filtering" {
+    let m = cht_model()
+    bt_host_entries(mut m, [])
+    let visible = bt_palette_results(m, "", 5u64)
+    assert visible.len() == 3u64 && m.palette_entries[visible[0]].title.contains("1 session")
+    let phone = bt_palette_results(m, "mobile", 5u64)
+    assert phone.len() == 1u64
+    let .Some(pair) = bt_do_named("connect_mobile") else { assert false; return }
+    assert m.palette_entries[phone[0]].action == pair
+}
+
+test "Blood renderer relayout preserves focus and pane identity at the configured threshold" {
+    let (ws, left) = ly_workspace_new()
+    let .Some(right) = ly_split(mut ws, .Vertical) else { assert false; return }
+    let .Some(bottom) = ly_split(mut ws, .Vertical) else { assert false; return }
+    let bounds = LyRect { x: 0.0, y: 0.0, w: 1000.0, h: 600.0 }
+    let _ = ly_focus_pane(mut ws, left)
+    bt_close_and_relayout(mut ws, bottom, 3u64, bounds)
+    assert ly_active_pane(ws) == .Some(left)
+    let rects = ly_compute_rects(ws, bounds, 4.0)
+    assert rects.panes.len() == 2 && rects.panes[0].pane == left && rects.panes[1].pane == right
+    assert rects.panes[0].rect.w == 498.0 && rects.panes[1].rect.x == 502.0
+    bt_close_and_relayout(mut ws, left, 3u64, bounds)
+    assert ly_active_pane(ws) == .Some(right)
+    let .Ok(parsed) = cfg_parse_toml("language = \"en\"\nrelayout_on_close = 5\n") else { assert false; return }
+    let cfg = cfg_clone(parsed.config)
+    assert cfg.language == "en" && cfg.relayout_on_close == 5u64
+    let .Ok(again) = cfg_parse_toml(cfg_render_toml(cfg)) else { assert false; return }
+    assert again.config.language == "en" && again.config.relayout_on_close == 5u64
+}
+
+test "Blood renderer separates live command descriptions from their statuses" {
+    let .Some(item) = bt_omp_item("  /modelpreset  Save or switch presets  none saved", "demo") else { assert false; return }
+    assert item.name == "modelpreset" && item.state == "none saved" && item.summary == "Save or switch presets"
+    let .Some(plan) = bt_omp_item("  /plan-review  Review  plan not active", "demo") else { assert false; return }
+    assert plan.state == "plan not active" && plan.summary == "Review"
+}
+
+test "Blood renderer recognizes bare web links without absorbing sentence punctuation" {
+    let (text, runs) = bt_md_inline("See https://example.org/a(b), then `https://code.test`.", ui.FACE_REGULAR)
+    assert text == "See https://example.org/a(b), then https://code.test."
+    assert runs.len() == 5u64 && runs[1].href == "https://example.org/a(b)"
+    assert runs[3].href.is_empty() && runs[3].face == ui.FACE_MONO
+    assert bt_md_web_end("https://", 0u64) is .None
+    assert palette_empty_label("Create repository in: ") == "Enter the folder for the new repository"
+    assert !palette_empty_label("Clone repository from: ").contains("No matches")
+}
+
+test "Blood renderer keeps Carly taps separate from agent chat and ordinary typing" {
+    let platform = tview.HostPlatform.MacOs
+    let km = bt_tern_keymap(platform)
+    let entries = bt_command_groups(platform, km)
+    assert entries[3].shortcut == "⌘, ⌘"
+    assert entries[4].shortcut.is_empty()
+    let .Do(id) = entries[4].action else { assert false; return }
+    assert bt_do_list()[id].name == "assistant"
+    let .Some(tap) = km_parse_chord("tap:cmd", platform) else { assert false; return }
+    let .Some(letter) = km_parse_chord("x", platform) else { assert false; return }
+    let extra = BtExtra { pending: [tap], tap_deadline_ns: 500 }
+    bt_expire_tap(mut extra, 300u64, tap, km)
+    let .Done(ask) = bt_sequence_step(km.sequences.view_of(), extra.pending.view_of(), tap) else { assert false; return }
+    assert ask == entries[3].action
+    let m = cht_model()
+    m.palette_entries = entries.clone()
+    assert !bt_palette_results(m, "Carly", 0u64).is_empty()
+    assert bt_palette_results(m, BT_ASKING, 0u64).is_empty()
+    assert bt_palette_results(m, "${BT_ASKING}Carly", 0u64).is_empty()
+    assert palette_empty_label(BT_ASKING).contains("question")
+    assert palette_empty_label("unmatched text").contains("No matches")
+    extra.tap_deadline_ns = 500
+    bt_expire_tap(mut extra, 300u64, letter, km)
+    assert extra.pending.is_empty()
+    extra.pending.push(tap)
+    extra.tap_deadline_ns = 500
+    bt_expire_tap(mut extra, 600u64, tap, km)
+    assert extra.pending.is_empty()
+}
+
+test "Blood renderer preserves the language of wrapped shell examples and exact clipboard text" {
+    let rows: Vec<BtOmpRow> = []
+    bt_markdown_rows(mut rows, BtOmpEvent { kind: "reply", text: "```bash\necho 猫\n# line\n```" }, 4u64)
+    assert rows.len() > 3u64
+    assert rows[0].event is .Some(e) && e.text == "echo 猫\n# line"
+    for i in 1u64..rows.len() {
+        assert rows[i].event is .Some(row) && row.kind == "code" && bt_code_shell(row.title)
+    }
+    assert !bt_code_shell("python")
+}
