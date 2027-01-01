@@ -262,7 +262,7 @@ priv fn chosen_picture(s: State) -> Option<str> {
 }
 
 /// Writes the notebook as it now is, so that `u` can take it back.
-priv fn put_notebook(mut s: State, here: Here, path: str, text: str) needs { Disk } {
+priv fn put_notebook(mut s: State, here: Here, path: str, text: str) needs { Disk, std.os.Libc } {
     change(mut s, here, .Write { path: path.clone(), bytes: std.bytes.of_str(text) })
 }
 
@@ -275,7 +275,7 @@ priv fn cell_source(path: str, at: u64) -> (str, str) needs { Disk } fails { Fai
     (copy, source)
 }
 
-priv fn cell_written(mut s: State, here: Here, path: str, at: u64, copy: str) needs { Disk } {
+priv fn cell_written(mut s: State, here: Here, path: str, at: u64, copy: str) needs { Disk, std.os.Libc } {
     let got = try python(["set", path.clone(), "$at", copy.clone()])
     match got { .Ok(text) => put_notebook(mut s, here, path, text), .Err(e) => s.said = e.why.clone() }
     let _ = try std.sys.Fs.remove(copy)
@@ -283,7 +283,7 @@ priv fn cell_written(mut s: State, here: Here, path: str, at: u64, copy: str) ne
 
 /// The keys of a notebook: space runs the cell, R every cell, a and m add one
 /// below, D deletes. False for a key that is not one of them.
-priv fn notebook_key(mut s: State, here: Here, mut kernels: Vec<Kernel>, path: str, c: str) -> bool needs { Disk } {
+priv fn notebook_key(mut s: State, here: Here, mut kernels: Vec<Kernel>, path: str, c: str) -> bool needs { Disk, std.os.Libc } {
     let at = chosen_cell(s)
     let below: u64 = if at is .Some(n) { n + 1 } else { 0 }
     let got = try {

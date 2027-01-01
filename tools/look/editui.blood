@@ -132,7 +132,7 @@ priv fn line_rows(text: str, width: u64) -> Vec<u64> {
     out
 }
 
-priv fn Ed.picture(mut e: Ed, g: Grammars) -> str {
+pub fn Ed.picture(mut e: Ed, g: Grammars) -> str {
     let shown = e.shown()
     let main = e.curs[e.curs.len() - 1].clone()
     let room: u64 = if e.height > 3 { e.height - 2 } else { 1 }
@@ -164,6 +164,7 @@ priv fn Ed.picture(mut e: Ed, g: Grammars) -> str {
     // The colors of a line follow from all the lines before it.
     let colors = Colors {}
     let kind = g.file_type(e.path)
+    e.shades.keep(g, e.path, e.lines)
     let done: u64 = 0
     let screen: u64 = 0
     let under: u64 = 3
@@ -171,10 +172,9 @@ priv fn Ed.picture(mut e: Ed, g: Grammars) -> str {
     while screen < room {
         if i >= shown.len() { row_out(mut out, screen + 2, ""); screen += 1; continue }
         let r = shown[i]
-        while done < r { let _ = g.line(kind, e.lines[done], mut colors, e.lines, done); done += 1 }
+        e.shades.reach(g, kind, e.lines, mut colors, mut done, r)
         let inside = !colors.fence.is_empty()
-        let inks = g.line(kind, e.lines[r], mut colors, e.lines, r)
-        done = r + 1
+        let inks = e.shades.line(g, kind, e.lines, mut colors, mut done)
         let marks: Vec<u64> = []
         for c in e.curs { if c.row == r { marks.push(c.col) } }
         let text = e.lines[r].clone()
@@ -291,7 +291,8 @@ priv fn Ed.go(mut e: Ed, path: str, row: u64, col: u64) needs { Disk } {
         e.from.push(here)
     } else {
         if e.auto && e.changed() { e.save(false) }
-        e.remember()
+        let text = e.text()
+        e.remember(text)
         let made = try open_text(path, 0)
         let .Ok(other) = made else { e.said = "Cannot open $path"; return }
         let trail = e.from.clone()
@@ -584,18 +585,27 @@ priv fn edit_loop(mut e: Ed, mut server: Vec<Lsp>, tty: std.os.Fd) needs { All }
     let written = e.text()
     let sources = grammar_sources()
     let g = grammars(sources)
+    // Only a key, a new size, new grammars and auto-save change what is shown.
+    let stale = true
     loop {
         let got = try std.sys.Tty.winsize(tty)
-        if got is .Ok(size) && size.rows > 0 && size.cols > 0 { e.height = size.rows.to_u64(); e.width = size.cols.to_u64() }
-        let now = e.picture(g)
-        if now != drawn { std.sys.Stdio.write_out(now)?; drawn = now }
+        if got is .Ok(size) && size.rows > 0 && size.cols > 0 {
+            let (height, width) = (size.rows.to_u64(), size.cols.to_u64())
+            if height != e.height || width != e.width { e.height = height; e.width = width; stale = true }
+        }
+        if stale {
+            let now = e.picture(g)
+            if now != drawn { std.sys.Stdio.write_out(now)?; drawn = now }
+            stale = false
+        }
         if !typed(500) {
             // A pause in typing.
             let next = grammar_sources()
-            if next != sources { sources = next; g = grammars(sources) }
-            if e.auto && e.changed() { e.save(false) }
+            if next != sources { sources = next; g = grammars(sources); e.shades = Shades {}; stale = true }
+            if e.auto && e.changed() { e.save(false); stale = true }
             continue
         }
+        stale = true
         let into = std.bytes.Bytes.new()
         if std.sys.read_fd_within(0i32, "the terminal", mut into, 0, true)? == 0 { break }
         e.said = ""
@@ -606,8 +616,7 @@ priv fn edit_loop(mut e: Ed, mut server: Vec<Lsp>, tty: std.os.Fd) needs { All }
             stay = e.on_key(press, mut server, mut pending)
         }
         // What is not saved yet outlives a quit or a crash.
-        let text = e.text()
-        if text != written { e.remember(); written = text }
+        if !e.is_text(written) { written = e.text(); e.remember(written) }
         if !stay { break }
     }
     if e.auto && e.changed() { e.save(false) }

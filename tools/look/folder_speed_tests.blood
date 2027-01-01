@@ -1,0 +1,99 @@
+namespace look
+
+priv fn run_in(dir: str, words: [str]) needs { Disk } fails { Failed } { let _ = said_by(dir, words[0], words[1..words.len], 0)? }
+
+priv fn put(dir: str, name: str, text: str) needs { Disk } fails { std.sys.IoError } {
+    let path = std.path.join(dir, name)
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+test "the time a file was made is what stat says, of a link its own" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        put(t.path(), "a b.txt", "x")?
+        std.sys.Fs.symlink(std.path.join(t.path(), "gone"), std.path.join(t.path(), "link"))?
+        for name in ["a b.txt", "link"] {
+            let path = std.path.join(t.path(), name)
+            let gnu = try said_by("/", "stat", ["-c", "%W", path.clone()], 0)
+            let said: str = match gnu { .Ok(s) => s.clone(), .Err(_) => said_by("/", "stat", ["-f", "%B", path.clone()], 0)? }
+            assert made_at(path) == std.num.parse_i64(std.text.trim(said).clone())?
+            assert made_at(path) > 0
+        }
+        assert made_at(std.path.join(t.path(), "nothing here")) == 0
+    } }
+}
+
+test "the changes page reads the branch and the files from one answer of Git" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        put(dir, "old.txt", "one\ntwo\nthree\n")?
+        put(dir, "sub/kept.txt", "a\n")?
+        let setup: Vec<Vec<str>> = [["git", "init", "-q", "-b", "trunk"], ["git", "add", "-A"], ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]]
+        for words in setup { run_in(dir, words.view_of())? }
+        let clean = standing_changes(dir)?
+        assert clean.0 == standing(dir) && clean.1 == changes(dir)? && clean.1.len() == 1
+        run_in(dir, ["git", "mv", "old.txt", "moved.txt"])?
+        put(dir, "sub/kept.txt", "b\n")?
+        put(dir, "sub/new one.txt", "")?
+        let (title, rows) = standing_changes(dir)?
+        assert title.ends_with(" · trunk") && title == standing(dir)
+        assert rows == changes(dir)? && rows.len() == 6
+    }
+    // A fork of a branch says how far it is from it.
+    assert branch_line("/a/repo", "## main...origin/main [ahead 1]") == "repo · main...origin/main [ahead 1]"
+    assert changes_in("## main\u{0}?? a b\u{0}") == changes_in("?? a b\u{0}")
+}
+
+/// The rows of a tree when Git is asked about each folder by itself.
+priv fn asked_apart(dir: str, here: Here, indent: str) -> Vec<Row> needs { Disk, std.os.Libc } fails { Failed } {
+    let out: Vec<Row> = []
+    for row in listed(dir, here.hidden, here.sort, here.back, ask_git(dir))? {
+        let r = row.clone()
+        r.text = "$indent${row.text}"
+        let opened: str = match row.place { .Folder(p) if here.expanded.contains(p) => p.clone(), _ => "" }
+        if opened.is_empty() { out.push(move r); continue }
+        r.text = "$indent▾ ${row.text}"
+        out.push(move r)
+        out.append_move(asked_apart(opened, here, "$indent  ")?)
+    }
+    out
+}
+
+test "opened folders carry the marks that Git gives when asked about each" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.sys.Fs.resolve(t.path())?
+        for name in ["src/a", "src/deep/b", "src/deep/c d", "part/p", "moving/m"] { put(dir, name, "$name\nlong enough to be known again\n")? }
+        put(dir, ".gitignore", "ignored/\n")?
+        let setup: Vec<Vec<str>> = [["git", "init", "-q"], ["git", "add", "-A"], ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]]
+        for words in setup { run_in(dir, words.view_of())? }
+        put(dir, "src/deep/b", "changed")?
+        put(dir, "src/new", "new")?
+        put(dir, "part/p", "staged")?
+        run_in(dir, ["git", "add", "part/p"])?
+        put(dir, "fresh/one/two", "new")?
+        put(dir, "ignored/x", "x")?
+        put(dir, "nested/inner", "x")?
+        run_in(std.path.join(dir, "nested"), ["git", "init", "-q"])?
+        std.sys.Fs.symlink(std.path.join(dir, "src"), std.path.join(dir, "link"))?
+        let here = Here {}
+        for name in ["src", "src/deep", "part", "moving", "fresh", "fresh/one", "ignored", "nested", "link", "link/deep"] { here.expanded.push(std.path.join(dir, name)) }
+        let rows = tree_rows(dir, here, "", ask_git(dir))?
+        assert rows == asked_apart(dir, here, "")?
+        let marked: u64 = 0
+        for r in rows { if r.text.contains("  · ") { marked += 1 } }
+        assert marked >= 10
+        // From a folder inside the repository the paths are its own.
+        let src = std.path.join(dir, "src")
+        assert tree_rows(src, here, "", ask_git(src))? == asked_apart(src, here, "")?
+        // One half of a move is in each of two folders.
+        run_in(dir, ["git", "mv", "moving/m", "part/m"])?
+        assert ask_git(dir).moved
+        assert tree_rows(dir, here, "", ask_git(dir))? == asked_apart(dir, here, "")?
+    } }
+}

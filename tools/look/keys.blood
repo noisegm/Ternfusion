@@ -151,7 +151,7 @@ priv fn done_on_github(mut s: State, here: Here, about: str, words: str) needs {
 }
 
 /// Reads the page again, whatever it lists.
-priv fn reread(mut s: State, here: Here) needs { Disk } {
+priv fn reread(mut s: State, here: Here) needs { Disk, std.os.Libc } {
     let last = s.pages.len() - 1
     let got = try page_of(s.pages[last].place, here)
     match got {
@@ -160,7 +160,7 @@ priv fn reread(mut s: State, here: Here) needs { Disk } {
     }
 }
 
-priv fn converted(mut s: State, here: Here, path: str, encoding: bool) needs { Disk } {
+priv fn converted(mut s: State, here: Here, path: str, encoding: bool) needs { Disk, std.os.Libc } {
     let got = try { if encoding { as_utf8(path)? } else { other_endings(path)? } }
     match got {
         .Ok(made) => {

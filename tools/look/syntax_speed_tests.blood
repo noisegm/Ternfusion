@@ -1,0 +1,104 @@
+namespace look
+
+/// Lines with every kind of thing the built-in grammars know, some left open.
+priv fn code_lines() -> Vec<str> {
+    let out: Vec<str> = []
+    for text in [RUST, PYTHON, JAVASCRIPT, SHELL, C, DATA, MARKDOWN] { for l in std.text.lines(text) { out.push(l.clone()) } }
+    for l in [
+        "fn main() { let s = \"a\\\"b\"; /* one */ let c = 'x'; } // end", "/* open", "still */ let n = 0x1f + 1.5e3;", "\"never closed", "r#\"raw\"# \"\"\"",
+        "const f = async (a) => `t \u{24}{a + `in \u{24}{b}`} u`; /re[/]x/g.test('é雪')", "`open \u{24}{", "a}` + 'b'", "echo \"\u{24}HOME \u{24}{x:-\"y\"}\" \u{24}(ls | wc -l) # note", "cat <<EOF", "EOF",
+        "{\"a\": [1, -2.5, true, null], \"b\": {\"c\": \"d\\u00e9\"}}", "#include <stdio.h>", "#define X(a) \"s\" a", "**bold** `code` [a](b) <b>", "'''", "", "    \t", "===",
+    ] { out.push(l.clone()) }
+    out
+}
+
+test "coloring that remembers the next matches equals one that searches anew" {
+    let g = Grammars {}
+    let anew = Grammars {}
+    for text in [RUST, PYTHON, JAVASCRIPT, SHELL, C, DATA, MARKDOWN] {
+        g.all.push(syntax_from(text))
+        anew.all.push(syntax_from(text))
+    }
+    for i in 0..anew.all.len() {
+        assert !g.all[i].restless
+        anew.all[i].restless = true
+    }
+    let lines = code_lines()
+    let long = std.text.join(lines, " ")
+    for i in 0..g.all.len() {
+        let a: Vec<SyntaxFrame> = []
+        let b: Vec<SyntaxFrame> = []
+        for l in lines { assert highlight(g, i, l, mut a) == highlight(anew, i, l, mut b) }
+        assert highlight(g, i, long, mut a) == highlight(anew, i, long, mut b)
+        assert a.len() == b.len()
+    }
+}
+
+test "guests on one line, one in another, keep the host's exits" {
+    let host = r##"
+name: Outer
+contexts:
+  main:
+    - match: '<'
+      scope: punctuation
+      embed: scope:source.guest
+      embed_scope: comment
+      escape: '(>)'
+      escape_captures:
+        1: keyword
+    - match: '@(\w+) '
+      embed: main
+      escape: '\1'
+    - match: 'done'
+      scope: variable
+"##
+    let guest = r##"
+name: Inner
+scope: source.guest
+contexts:
+  prototype:
+    - match: '~'
+      scope: invalid
+  main:
+    - match: 'let'
+      scope: storage.type
+    - match: '\('
+      push: group
+    - match: '"'
+      push: quote
+  group:
+    - match: '\)'
+      pop: true
+    - match: '"'
+      push: quote
+  quote:
+    - meta_include_prototype: false
+    - meta_scope: string
+    - match: '"'
+      pop: true
+"##
+    let g = Grammars { all: [syntax_from(host), syntax_from(guest)] }
+    let anew = Grammars { all: [syntax_from(host), syntax_from(guest)] }
+    for i in 0..2 { assert !g.all[i].invalid && !g.all[i].restless; anew.all[i].restless = true }
+    let a: Vec<SyntaxFrame> = []
+    let b: Vec<SyntaxFrame> = []
+    for l in ["<let (x) (\"a~\") ~> done <let> done", "<(((\"", "x\" ) ~ ) let > done < ( ) ( ) ( ) > done", "@END done <let (\"q\")> done END done", "< ( ) no end ( ) \"\" ( )", "> done"] {
+        assert highlight(g, 0, l, mut a) == highlight(anew, 0, l, mut b)
+        assert a.len() == b.len()
+    }
+}
+
+test "a pattern tied to where the search began is not remembered" {
+    let g = Grammars { all: [syntax_from(r##"
+name: T
+contexts:
+  main:
+    - match: '\Gab'
+      scope: keyword
+    - match: 'x'
+      scope: string
+"##)] }
+    assert !g.all[0].invalid && g.all[0].restless
+    let stack: Vec<SyntaxFrame> = []
+    assert highlight(g, 0, "xab ab", mut stack) == [Ink { lo: 0, hi: 1, scope: "string" }, Ink { lo: 1, hi: 3, scope: "keyword" }]
+}

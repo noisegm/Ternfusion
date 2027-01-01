@@ -1,0 +1,155 @@
+namespace look
+
+/// A chat whose agent is `command`, which need not speak the protocol.
+priv fn talk_with(command: str) -> Talk needs { All } fails { std.sys.IoError } {
+    let t = new_talk(command, "fake", "")?
+    t.fold_work = false
+    t.full_thoughts = false
+    t.session = "s1"
+    move t
+}
+
+priv fn hang_up(move t: Talk) needs { std.sys.Process } {
+    let Talk { child, .. } = t
+    std.sys.IoChild.abort(move child)
+}
+
+priv fn fill(mut t: Talk, n: u64) {
+    for i in 0..n {
+        let text = "é word **bold** $i ".repeat(i % 7 + 1)
+        t.blocks.push(match i % 8 {
+            0 => Block { kind: "you", text },
+            1 => Block { kind: "think", text, open: i % 3 == 0, began: 1_000_000_000, grew: 3_000_000_000 },
+            2 | 3 => Block { kind: "tool", id: "t$i", title: "run $i", text: "$text\n$text", status: "completed", open: i % 5 == 0, diffs: [Diff { path: "/a/$i", old: "one\ntwo\n", new: "one\nthree\nfour\n" }] },
+            4 => Block { kind: "subagent", id: "s$i", title: "look", text, status: "running" },
+            5 => Block { kind: "say", text: if i % 16 == 5 { "" } else { "$text\n\n- item\n" } },
+            6 => Block { kind: "note", text },
+            _ => Block { kind: "ask", title: "May I?", text: "1 yes" },
+        })
+    }
+    // An answer longer than the screen, as it grows.
+    if n > 1 { t.blocks.push(Block { kind: "say", text: "line of the answer\n\nand one that wraps around the edge of a small screen\n".repeat(40) }) }
+}
+
+priv fn all_lines(t: Talk, width: u64) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for i in 0..t.blocks.len() { for l in t.block_lines(i, width, std.u64.MAX) { out.push(l.clone()) } }
+    out
+}
+
+test "a chat drawn from its end reads as one laid out whole, at every place in it" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = talk_with("cat")?
+        for n in [0u64, 1, 3, 90] {
+            t.blocks.clear()
+            fill(mut t, n)
+            for folded in [false, true] {
+                t.fold_work = folded
+                for (width, height) in [(80u64, 24u64), (20u64, 10u64), (3u64, 4u64)] {
+                    for scroll in [0u64, 10, 30, 200, 5000] {
+                        t.scroll = scroll
+                        t.at = .None
+                        assert t.picture(width, height) == t.picture_of(all_lines(t, width), width, height)
+                        for at in [0u64, 5, 21, 89] {
+                            if at >= n { continue }
+                            t.at = .Some(at)
+                            assert t.picture(width, height) == t.picture_of(all_lines(t, width), width, height)
+                        }
+                    }
+                }
+            }
+        }
+        hang_up(move t)
+    } }
+}
+
+test "the end of a text starts at a line" {
+    for (text, count, end) in [("a\nb\nc", 2u64, "b\nc"), ("a\nb\nc\n", 2u64, "b\nc\n"), ("a\n\n\n", 2u64, "\n\n"), ("a\nb", 2u64, "a\nb"), ("", 3u64, ""), ("\n", 1u64, "\n"), ("a\r\nb", 1u64, "b"), ("a", 0u64, ""), ("", 0u64, "")] {
+        assert text_end(text, count) == end
+    }
+}
+
+test "a long line wraps at the same characters, whole" {
+    let out: Vec<(u64, str)> = []
+    wrapped("ééé雪ab\n\nx", 2, mut out, 7)
+    assert out == [(7, "éé"), (7, "é雪"), (7, "ab"), (7, ""), (7, "x")]
+}
+
+test "listening says when something was heard, and when the agent ends" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = talk_with("cat")?
+        assert !t.listen(0)
+        t.send("{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"hi\"}}}}")
+        let heard = false
+        for _ in 0..50 { if t.listen(100_000_000) { heard = true; break } }
+        assert heard && t.blocks.len() == 1 && t.blocks[0].text == "hi"
+        assert !t.listen(0)
+        t.child.close_stdin()
+        for _ in 0..50 { if t.listen(100_000_000) { break } }
+        assert t.gone && t.blocks[t.blocks.len() - 1].text == "The agent has ended"
+        hang_up(move t)
+    } }
+}
+
+test "a sheet and its subagents show the same last rows as a whole layout" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = talk_with("cat")?
+        fill(mut t, 60)
+        for (room, count) in [(38u64, 10u64), (2u64, 3u64), (200u64, 400u64), (38u64, 0u64)] {
+            let rows: Vec<(u64, str)> = []
+            for b in t.blocks {
+                if b.kind == "think" || b.kind == "you" { continue }
+                if !b.title.is_empty() { rows.push((0, "› ${b.title}")) }
+                if !b.text.is_empty() { wrapped(b.text, room, mut rows, 0) }
+            }
+            let last: Vec<str> = []
+            for i in rows.len() - std.num.min(count, rows.len())..rows.len() { last.push(rows[i].1.clone()) }
+            assert plane_rows(t.blocks.view_of(), room, count) == last
+        }
+        t.blocks = [Block { kind: "subagent", id: "1", title: "first", text: "a\nb\nc\nd\ne\nf\ng\n", status: "running" }, Block { kind: "tool", id: "2", title: "between" }, Block { kind: "subagent", id: "3", title: "second", text: "only", status: "completed" }]
+        let sheets: Vec<Sheet> = []
+        sheets.push(Sheet { rect: SheetBox { x: 0, y: 0, w: 20, h: 12 }, title: "parent", started: 0, talk: move t })
+        let p = Workplane { name: "fake" }
+        let out = ""
+        paint_subagents(mut out, p, sheets[0])
+        assert out.contains(" parent / first") && out.contains(" parent / second")
+        assert !out.contains(" b ") && out.contains(" c ") && out.contains(" g ") && out.contains(" only ") && !out.contains("between")
+        assert p.frame(sheets.view_of(), 0).contains(" 3 tools")
+        for s in move sheets { stop_sheet(move s) }
+    } }
+}
+
+test "lines are taken whole however their bytes arrive" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = talk_with("cat")?
+        let text = "é雪 \n\none\n\u{1F600} two\n".repeat(50)
+        let all = std.bytes.of_str(text)
+        let bytes: [u8] = all.view_of()
+        let want = std.text.lines(text)
+        // One byte more each time cuts letters and lines anywhere.
+        for step in [1u64, 2, 3, 7, 64, 4000] {
+            let got: Vec<str> = []
+            let at: u64 = 0
+            while at < bytes.len {
+                let to = std.num.min(at + step, bytes.len)
+                t.got.push_bytes(bytes[at..to])
+                at = to
+                while t.next_line() is .Some(l) { got.push(l) }
+                assert t.taken == 0 && t.looked == t.got.len()
+            }
+            assert got == want && t.got.is_empty()
+        }
+        // An answer leaves the lines behind it for the next listening.
+        t.got.push_bytes(std.bytes.of_str("first\nsecond\npar").view_of())
+        assert t.next_line() == .Some("first")
+        t.got.push_bytes(std.bytes.of_str("t\n").view_of())
+        assert t.next_line() == .Some("second") && t.next_line() == .Some("part") && t.next_line() is .None
+        // A line far longer than one read.
+        let long = "é".repeat(400_000)
+        t.send("{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"short\"}}}}")
+        t.got.push_bytes(std.bytes.of_str("{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$long\"}}}}\n").view_of())
+        for _ in 0..50 { let _ = t.listen(100_000_000); if t.blocks.len() > 0 && t.blocks[0].text.ends_with("short") { break } }
+        assert t.blocks[0].text == "${long}short"
+        hang_up(move t)
+    } }
+}

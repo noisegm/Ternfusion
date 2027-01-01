@@ -123,7 +123,8 @@ pub fn changes_in(status: str) -> Vec<Row> {
     let changed: Vec<Row> = []
     let fresh: Vec<Row> = []
     let all = std.text.split(status, "\u{0}")
-    let i: u64 = 0
+    // With --branch the branch comes first.
+    let i: u64 = if status.starts_with("## ") { 1 } else { 0 }
     while i < all.len() {
         let e = all[i].clone()
         i += 1
@@ -153,13 +154,21 @@ priv fn verb(letter: str) -> str {
 
 pub fn changes(root: str) -> Vec<Row> needs { Disk } fails { Failed } { changes_in(git(root, ["status", "--porcelain", "-z", "--untracked-files=all"])?) }
 
+/// The branch and its standing, and what has changed: both from one run of Git.
+priv fn standing_changes(root: str) -> (str, Vec<Row>) needs { Disk } fails { Failed } {
+    let status = git(root, ["status", "--porcelain", "--branch", "-z", "--untracked-files=all"])?
+    (branch_line(root, std.text.splitn(status, "\u{0}", 2)[0]), changes_in(status))
+}
+
 /// Which branch, and how far from the one it follows.
 pub fn standing(root: str) -> str needs { Disk } {
     let first = std.text.lines(git(root, ["status", "--porcelain", "--branch", "--untracked-files=no"]) ?? "")
-    if first.is_empty() { return root.clone() }
-    let line = first[0].clone()
-    if line.starts_with("## ") { line = line[3..line.len()].clone() }
-    "${std.path.file_name(root) ?? root} · $line"
+    if first.is_empty() { root.clone() } else { branch_line(root, first[0]) }
+}
+
+priv fn branch_line(root: str, line: str) -> str {
+    let said: view str = if line.starts_with("## ") { line[3..line.len()] } else { line }
+    "${std.path.file_name(root) ?? root} · $said"
 }
 
 pub fn colored(diff: str) -> Vec<Row> needs { Disk } {

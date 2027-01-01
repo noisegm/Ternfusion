@@ -24,6 +24,11 @@ pub struct Syntax {
     priv pats: Vec<regex.PcreMatcher> = []
     priv contexts: Vec<Context> = []
     priv vars: Vec<(str, str)> = []
+    /// For each context the rules that apply in it, those of `prototype` first.
+    priv flat: Vec<Vec<(u64, u64)>> = []
+    /// Whether a match can depend on where its search began, as with \G and \K,
+    /// or start inside a character. Such a grammar is searched anew at each place.
+    priv restless: bool = false
 }
 
 /// A colored part of a line.
@@ -363,8 +368,17 @@ pub fn syntax_from(text: str, sources: Vec<(str, str)> = []) -> Syntax {
         }
     }
     for i in 0..tree.layers.len() { s.layer(tree.layers[i], i + 1 == tree.layers.len()) }
+    for top in 0..s.contexts.len() {
+        let rules: Vec<(u64, u64)> = []
+        if !s.contexts[top].alone && s.named("prototype") is .Some(p) && p != top { s.gather(p, 0, mut rules) }
+        s.gather(top, 0, mut rules)
+        s.flat.push(rules)
+    }
+    for y in tree.layers { for l in y { if depends_on_start(l.value) { s.restless = true } } }
     s
 }
+
+priv fn depends_on_start(pattern: str) -> bool { found(pattern, "\\G") is .Some(_) || found(pattern, "\\K") is .Some(_) || found(pattern, "-u") is .Some(_) }
 
 pub fn Syntax.named(s: Syntax, name: str) -> Option<u64> {
     for i in 0..s.contexts.len() { if s.contexts[i].name == name { return .Some(i) } }

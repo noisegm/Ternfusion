@@ -40,12 +40,13 @@ pub fn by_hand(dir: str, rows: [Row]) -> Vec<Row> needs { Disk } {
 }
 
 /// Moves the chosen name one place up or down and writes the order down.
-priv fn shift(mut s: State, here: Here, down: bool) needs { Disk } {
+priv fn shift(mut s: State, here: Here, down: bool) needs { Disk, std.os.Libc } {
     // Save only siblings in this folder's order, even when the tree also
     // shows grandchildren or the list is narrowed to matching names.
     let path = target(s)
     let dir = std.path.parent(path) ?? return
-    let got = try listed(dir, here.hidden, here.sort, here.back)
+    // Only the names count here, not what Git says of them.
+    let got = try listed(dir, here.hidden, here.sort, here.back, Told {})
     let .Ok(rows) = got else { return }
     let at = rows.len()
     let names: Vec<str> = []

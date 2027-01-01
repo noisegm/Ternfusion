@@ -241,6 +241,70 @@ pub fn Grammars.advance(g: Grammars, mut p: Page, path: str, limit: u64) -> bool
     p.colors.inks.len() < limit
 }
 
+/// How many lines apart the editor keeps the parser's state.
+priv const SHADES_APART: u64 = 64
+/// How far below a line its colors can look: a branch tries 128 lines, and the
+/// branches inside it, at most 8 deep, as many again.
+priv const LOOKS_AHEAD: u64 = 1024
+
+/// The parser's state at every 64th line of the text being edited, so that a
+/// frame starts near the first line it shows and not at the top of the file.
+/// A state holds while the lines it was made from stay as they are in `seen`.
+/// Other grammars start a new one of these.
+pub struct Shades {
+    path: str = ""
+    /// The first is the state before line 64, the next before line 128.
+    marks: Vec<Colors> = []
+    seen: Vec<str> = []
+    /// How many lines the text had. Only a branch sees past its own line.
+    count: u64 = 0
+    ahead: u64 = 0
+}
+
+priv fn Grammars.looks_ahead(g: Grammars) -> u64 {
+    for s in g.all { for c in s.contexts { for r in c.rules { if !r.branches.is_empty() { return LOOKS_AHEAD } } } }
+    0
+}
+
+/// Forgets the states that lines changed since the last frame went into.
+pub fn Shades.keep(mut s: Shades, g: Grammars, path: str, lines: Vec<str>) {
+    if s.path != path || s.marks.is_empty() {
+        s = Shades { path: path.clone(), count: lines.len(), ahead: g.looks_ahead() }
+        return
+    }
+    let same: u64 = 0
+    let most = std.num.min(s.seen.len(), lines.len())
+    while same < most && s.seen[same] == lines[same] { same += 1 }
+    if same < s.seen.len() || lines.len() != s.count && s.ahead > 0 {
+        if lines.len() != s.count { same = std.num.min(same, std.num.min(s.count, lines.len())) }
+        // Mark k stands before line (k + 1) * 64 and knows the lines up to there,
+        // and those the branches looked at.
+        let good: u64 = if same >= s.ahead { (same - s.ahead) / SHADES_APART } else { 0 }
+        s.marks.truncate(good)
+        s.seen.truncate(same)
+    }
+    s.count = lines.len()
+}
+
+/// Colors line `done`, and keeps the state after it where one is wanted.
+pub fn Shades.line(mut s: Shades, g: Grammars, kind: Option<u64>, lines: Vec<str>, mut colors: Colors, mut done: u64) -> Vec<Ink> {
+    let inks = g.line(kind, lines[done], mut colors, lines, done)
+    done += 1
+    if kind is .Some(_) && done == (s.marks.len() + 1) * SHADES_APART {
+        s.marks.push(colors.clone())
+        for i in s.seen.len()..std.num.min(done + s.ahead, lines.len()) { s.seen.push(lines[i].clone()) }
+    }
+    inks
+}
+
+/// Brings the state to just before line `row`, from the nearest one kept.
+pub fn Shades.reach(mut s: Shades, g: Grammars, kind: Option<u64>, lines: Vec<str>, mut colors: Colors, mut done: u64, row: u64) {
+    if kind is .None { done = row; return }
+    let k = std.num.min(row / SHADES_APART, s.marks.len())
+    if k * SHADES_APART > done { colors = s.marks[k - 1].clone(); done = k * SHADES_APART }
+    while done < row { let _ = s.line(g, kind, lines, mut colors, mut done) }
+}
+
 priv fn refresh_colors(mut s: State, mut previous: Vec<(str, str)>, mut g: Grammars) needs { Disk } {
     let sources = grammar_sources()
     if sources == previous { return }

@@ -1,0 +1,70 @@
+namespace look
+
+test "the text is compared as it would be written" {
+    let texts: Vec<Vec<str>> = [["a", "é雪"], [""], ["", ""], ["a"], ["a", ""]]
+    for lines in texts {
+        for disk in ["", "a\n", "a", "\n", "a\né雪", "a\né雪\n", "a\n\n", "é"] {
+            let e = Ed { path: "x", lines: lines.clone(), curs: [Cur { row: 0, col: 0 }], disk: disk.clone() }
+            for other in ["", "\n", "\n\n", "a", "a\n", "a\n\n", "a\né雪", "a\né雪\n", "a\né", "b"] { assert e.is_text(other) == (e.text() == other) }
+            let now = e.text()
+            assert e.changed() == (now != disk && !(disk.is_empty() && now == "\n"))
+        }
+    }
+}
+
+test "both drafts hold the last key, and the older one is written only when it must be" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.sys.Fs.resolve(t.path())?
+        provide { std.sys.Env.Test } {
+            std.sys.Env.TestControl.set("XDG_STATE_HOME", std.path.join(dir, "state"))
+            std.sys.Env.TestControl.set("HOME", dir)
+            let path = std.path.join(dir, "a.txt")
+            std.sys.Fs.write(path, std.bytes.of_str("one\ntwo\n"))?
+            let e = open_text(path, 0)?
+            let (draft, base) = (draft_of(path), base_of(path))
+            e.insert("x")
+            e.remember(e.text())
+            assert std.sys.Fs.read_text(draft)? == "xone\ntwo\n" && std.sys.Fs.read_text(base)? == "one\ntwo\n"
+            let first = stamp_of(base)
+            assert first is .Some(_)
+            e.insert("y")
+            e.remember(e.text())
+            assert std.sys.Fs.read_text(draft)? == "xyone\ntwo\n" && stamp_of(base) == first
+
+            // Another editor of the same file takes both away, or writes its own.
+            std.sys.Fs.remove(draft)?
+            std.sys.Fs.remove(base)?
+            e.insert("z")
+            e.remember(e.text())
+            assert std.sys.Fs.read_text(draft)? == "xyzone\ntwo\n" && std.sys.Fs.read_text(base)? == "one\ntwo\n"
+            std.sys.Fs.write(base, std.bytes.of_str("one\nTWO\n"))?
+            e.insert("!")
+            e.remember(e.text())
+            assert std.sys.Fs.read_text(base)? == "one\ntwo\n"
+
+            // What a crash leaves opens again over what it was typed on.
+            std.sys.Fs.write(path, std.bytes.of_str("other\n"))?
+            let back = open_text(path, 0)?
+            assert back.text() == "xyz!one\ntwo\n" && back.disk == "one\ntwo\n" && back.said.contains("changed on disk")
+            std.sys.Fs.write(path, std.bytes.of_str("one\ntwo\n"))?
+
+            // Saved, nothing is left; typed on, the base is what was saved.
+            e.save(true)
+            assert e.said == "Saved" && !std.sys.Fs.exists(draft)? && !std.sys.Fs.exists(base)?
+            e.insert("?")
+            e.remember(e.text())
+            assert std.sys.Fs.read_text(base)? == "xyz!one\ntwo\n" && std.sys.Fs.read_text(draft)? == "xyz!?one\ntwo\n"
+            e.save_as("b.txt")
+            assert !std.sys.Fs.exists(draft)? && !std.sys.Fs.exists(base)?
+            e.insert("b")
+            e.remember(e.text())
+            assert std.sys.Fs.read_text(base_of(e.path))? == "xyz!?one\ntwo\n"
+            // Undone to what is saved, both go.
+            e.rub()
+            e.remember(e.text())
+            assert !std.sys.Fs.exists(draft_of(e.path))? && !std.sys.Fs.exists(base_of(e.path))?
+        }
+    }
+}

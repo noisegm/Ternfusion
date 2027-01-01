@@ -154,7 +154,7 @@ priv fn tell_agent(mut s: State, key: str, what: str) needs { Disk } {
 }
 
 /// The keys of the inspector; false to leave one to the others.
-priv fn inspector_key(mut s: State, mut here: Here, chosen: Place, c: str) -> bool needs { Disk } {
+priv fn inspector_key(mut s: State, mut here: Here, chosen: Place, c: str) -> bool needs { Disk, std.os.Libc } {
     match c {
         "/" => { s.asking = .Find; s.words = ""; here.narrowing = true; here.agents.words = "" },
         "f" => here.agents.state = next_state(here.agents.state),

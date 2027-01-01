@@ -1,0 +1,126 @@
+namespace look
+
+/// A text whose lines open and close a comment, a string and a fence, so that
+/// a line's colors say whether the lines above it were read.
+priv fn mixed_text(n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..n {
+        out.push(match i % 97 {
+            40 => "/* a comment that goes on",
+            52 => "over lines */ let after = ${i};",
+            70 => "let s = \"text that is never closed",
+            71 => "and then it is\"; // done",
+            _ => "let value_$i = call(${i}, \"word\"); // note",
+        })
+    }
+    out
+}
+
+priv fn editor_of(path: str, lines: Vec<str>, row: u64) -> Ed {
+    Ed { path: path.clone(), lines: lines.clone(), curs: [Cur { row, col: 0 }], height: 30, width: 100 }
+}
+
+/// The same editor as it draws when nothing was kept from an earlier frame.
+priv fn drawn_afresh(e: Ed, g: Grammars) -> str {
+    let other = editor_of(e.path, e.lines, 0)
+    other.curs = e.curs.clone()
+    other.top = e.top
+    other.folded = e.folded.clone()
+    other.disk = e.disk.clone()
+    other.formed = e.formed
+    other.said = e.said.clone()
+    other.picture(g)
+}
+
+test "an editor that keeps its colors draws as one that reads the text anew" {
+    let g = Grammars { all: [syntax_from(RUST), syntax_from(PYTHON), syntax_from(MARKDOWN)] }
+    let e = editor_of("a.rs", mixed_text(700), 650)
+    assert e.picture(g) == drawn_afresh(e, g)
+    assert e.shades.marks.len() == 10
+    // Each edit is far above the screen, which stays where it is.
+    let edits: Vec<(u64, str)> = [(10, "/* opened here"), (10, "let closed = 1;"), (300, "let t = \"open"), (40, "gone"), (639, "/* near"), (63, "/* the last line before a kept state"), (64, "*/ the first one after it")]
+    for (row, text) in edits {
+        e.lines[row] = text.clone()
+        assert e.picture(g) == drawn_afresh(e, g)
+    }
+    // Lines that come and go move all that follows.
+    let _ = try e.lines.insert(5, "/*")
+    assert e.picture(g) == drawn_afresh(e, g)
+    let _ = e.lines.try_remove(5)
+    assert e.picture(g) == drawn_afresh(e, g)
+    e.lines.truncate(400)
+    e.curs = [Cur { row: 399, col: 0 }]
+    assert e.picture(g) == drawn_afresh(e, g)
+    for row in [0u64, 130, 20, 399, 128, 127] {
+        e.curs = [Cur { row, col: 0 }]
+        assert e.picture(g) == drawn_afresh(e, g)
+    }
+    e.undo(false)
+    assert e.picture(g) == drawn_afresh(e, g)
+}
+
+test "another file, a fold and a fence in Markdown start from the right colors" {
+    let g = Grammars { all: [syntax_from(RUST), syntax_from(PYTHON), syntax_from(MARKDOWN)] }
+    let lines: Vec<str> = ["# head", "```python"]
+    for i in 0..200 { lines.push("    x = \"$i\"  # note") }
+    lines.push("```")
+    for i in 0..200 { lines.push("some **words** $i") }
+    let e = editor_of("a.md", lines, 190)
+    e.formed = true
+    assert e.picture(g) == drawn_afresh(e, g)
+    e.lines[1] = "```rust"
+    assert e.picture(g) == drawn_afresh(e, g)
+    e.lines[1] = "no fence now"
+    assert e.picture(g) == drawn_afresh(e, g)
+    e.path = "a.py"
+    assert e.picture(g) == drawn_afresh(e, g)
+    // Folded lines are not shown, but their colors count.
+    let code: Vec<str> = ["fn a() {"]
+    for i in 0..300 { code.push(if i == 250 { "    /* open" } else { "    let x = $i;" }) }
+    for i in 0..30 { code.push("let under = $i;") }
+    let f = editor_of("b.rs", code, 0)
+    f.folded = [0]
+    assert f.picture(g) == drawn_afresh(f, g)
+    f.lines[250] = "    // plain"
+    assert f.picture(g) == drawn_afresh(f, g)
+}
+
+test "a branch that looks far below is read again when those lines change" {
+    let g = Grammars { all: [syntax_from(r##"
+name: Expr
+file_extensions: [ex]
+contexts:
+  main:
+    - match: '(?=word)'
+      branch_point: expression
+      branch:
+        - ordinary
+        - arrow
+  ordinary:
+    - match: 'word'
+      scope: variable
+    - match: '=>'
+      fail: expression
+    - match: ';'
+      pop: true
+  arrow:
+    - match: 'word'
+      scope: entity.name
+    - match: '=>'
+      scope: keyword
+      pop: true
+"##)] }
+    let lines: Vec<str> = []
+    for i in 0..1400 { lines.push(if i == 1300 { "word" } else { "." }) }
+    lines[1340] = ";"
+    let e = editor_of("a.ex", lines, 1310)
+    assert e.picture(g) == drawn_afresh(e, g)
+    e.top = 1295
+    for (row, text) in [(1340u64, "=>"), (1340u64, ";"), (1399u64, "=>")] {
+        e.lines[row] = text.clone()
+        assert e.picture(g) == drawn_afresh(e, g)
+    }
+    e.lines.truncate(1330)
+    e.lines.push("=>")
+    assert e.picture(g) == drawn_afresh(e, g)
+}

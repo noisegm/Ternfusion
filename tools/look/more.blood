@@ -31,9 +31,13 @@ priv fn read_string(path: str) -> str needs { Disk } fails { Failed } { std.text
 
 // Files -----------------------------------------------------------------------
 
-/// What Git says of each file and folder of `dir`, by its name there.
-priv fn marks_in(dir: str) -> Vec<(str, str)> needs { Disk } {
-    let out: Vec<(str, str)> = []
+/// What Git says of the changed files in a folder and below it: each path from
+/// `dir` on, and a word. One answer serves the folders opened inside it, unless a
+/// file moved: asked about one folder only, Git then tells of half the move.
+pub struct Told { marks: Vec<(str, str)> = [], moved: bool = false }
+
+priv fn ask_git(dir: str) -> Told needs { Disk } {
+    let out = Told {}
     let prefix = std.text.trim_end(git(dir, ["rev-parse", "--show-prefix"]) ?? return out)
     let status = git(dir, ["status", "--porcelain", "-z", "--untracked-files=normal", "--", "."]) ?? return out
     let all = std.text.split(status, "\u{0}")
@@ -43,36 +47,48 @@ priv fn marks_in(dir: str) -> Vec<(str, str)> needs { Disk } {
         i += 1
         if e.len() < 4 { continue }
         if e[0..1] == "R" || e[0..1] == "C" { i += 1 }
+        if e[0..1] == "R" || e[0..1] == "C" || e[1..2] == "R" || e[1..2] == "C" { out.moved = true }
         let path = e[3..e.len()].clone()
         if !path.starts_with(prefix) { continue }
         let rest = path[prefix.len()..path.len()].clone()
-        let name = std.text.splitn(rest, "/", 2)[0].clone()
         let unmerged = match e[0..2] { "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU" => true, _ => false }
         let mark = if unmerged { "conflicted" } else if e[0..2] == "??" { "new" } else if e[1..2] == " " { "staged" } else { "edited" }
-        out.push((name, mark))
+        out.marks.push((rest, mark))
     }
     out
 }
 
-/// When a file was made, in seconds; 0 where the system does not say.
-priv fn made_at(path: str) -> i64 needs { Disk } {
-    // GNU `stat`, then BSD's.
-    let gnu = try said_by("/", "stat", ["-c", "%W", path.clone()], 0)
-    let said: str = match gnu {
-        .Ok(t) => t.clone(),
-        .Err(_) => {
-            let bsd = try said_by("/", "stat", ["-f", "%B", path.clone()], 0)
-            match bsd { .Ok(t) => t.clone(), .Err(_) => "" }
-        },
-    }
-    let n: Option<u64> = try std.num.parse_u64(std.text.trim(said).clone())
+/// What is told of `path`, a folder in `dir` of which `told` speaks. A link leads
+/// elsewhere, a folder with a .git is a repository of its own, and Git may write
+/// a name with accents in other bytes than the folder does, so Git is asked.
+pub fn Told.inside(told: Told, dir: str, path: str) -> Told needs { Disk } {
+    let name = std.path.file_name(path) ?? ""
+    let linked = (std.sys.Fs.resolve(path) ?? "") != std.path.join(std.sys.Fs.resolve(dir) ?? "", name)
+    if told.moved || linked || !std.bytes.is_ascii(std.bytes.of_str(name)) || (std.sys.Fs.exists(std.path.join(path, ".git")) ?? true) { return ask_git(path) }
+    let out = Told {}
+    for (rest, mark) in told.marks { if rest.starts_with("$name/") { out.marks.push((rest[name.len() + 1..rest.len()].clone(), mark.clone())) } }
+    out
+}
+
+/// When a file was made, in seconds; 0 where the system does not say. A link is
+/// as old as itself.
+priv fn made_at(path: str) -> i64 needs { Disk, std.os.Libc } {
+    let bytes = std.bytes.of_str(path)
+    let got = try std.os.lstat_bytes(bytes.view_of())
+    let .Ok(st) = got else { return 0 }
+    if std.sys.stat_birth(st) is .Some(born) { return std.num.max(born.sec, 0) }
+    // Where the record of a file has no such time, GNU `stat` knows how to ask.
+    let said = try said_by("/", "stat", ["-c", "%W", path.clone()], 0)
+    let .Ok(text) = said else { return 0 }
+    let n: Option<u64> = try std.num.parse_u64(std.text.trim(text).clone())
     (n ?? 0u64).to_i64()
 }
 
 /// The files of a folder, in the order asked for: by name (0), date modified
 /// (1), size (2), hand (3) or date created (4), dates and sizes with the most
-/// first. `back` turns the order around. Folders stay first.
-pub fn listed(dir: str, hidden: bool, sort: u64, back: bool) -> Vec<Row> needs { Disk } fails { Failed } {
+/// first. `back` turns the order around. Folders stay first. On each stands what
+/// Git told of it, or of the first change in it.
+priv fn listed(dir: str, hidden: bool, sort: u64, back: bool, told: Told) -> Vec<Row> needs { Disk, std.os.Libc } fails { Failed } {
     let rows = folder(dir, hidden)?
     if sort == 3 { rows = by_hand(dir, rows.view_of()) }
     if sort == 1 || sort == 2 || sort == 4 {
@@ -99,8 +115,9 @@ pub fn listed(dir: str, hidden: bool, sort: u64, back: bool) -> Vec<Row> needs {
         for r in files { folders.push(r.clone()) }
         rows = move folders
     }
-    let marks = marks_in(dir)
-    if marks.is_empty() { return rows }
+    if told.marks.is_empty() { return rows }
+    let marks: Vec<(str, str)> = []
+    for (rest, how) in told.marks { marks.push((std.text.splitn(rest, "/", 2)[0].clone(), how.clone())) }
     for i in 0..rows.len() {
         let name = match rows[i].place { .File(p) | .Folder(p) => (std.path.file_name(p) ?? "").clone(), _ => "" }
         for m in marks {
