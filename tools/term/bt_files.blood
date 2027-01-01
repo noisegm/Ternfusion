@@ -1,0 +1,166 @@
+namespace bterm
+
+/// Files is window chrome. Opening or focusing it must never split the active pane.
+priv struct BtFileItem { row: look.Row, level: u64 = 0, expanded: bool = false }
+priv struct BtFiles {
+    root: str = "", rows: Vec<BtFileItem> = [], at: u64 = 0, top: u64 = 0,
+    review: BtReview = BtReview {},
+    focused: bool = false, wheel: BtOmpWheel = BtOmpWheel {}
+}
+
+priv fn bt_files_w(m: BtWinModel) -> f32 {
+    if m.files.root.is_empty() { return 0.0 }
+    std.f32.min(256.0, std.f32.max(0.0, (m.win_w - bt_side_w(m) - bt_desk_w(m)) * 0.48))
+}
+
+priv fn bt_files_count(m: BtWinModel) -> u64 {
+    std.f32.max(1.0, (m.win_h - bt_chrome_bar_height(m) - 32.0) / 24.0).to_u64()
+}
+
+priv fn bt_files_list(root: str, path: str, level: u64) -> Vec<BtFileItem> needs { look.Disk } {
+    let rows: Vec<look.Row> = match (try bt_review_rows(root, root, .Folder(path.clone()))) {
+        .Ok(items) => items.clone(),
+        .Err(err) => [look.Row { text: look.plain(err.why), tone: .Bad }],
+    }
+    if rows.is_empty() { rows.push(look.Row { text: "Empty folder", tone: .Quiet }) }
+    [BtFileItem { row: r.clone(), level } for r in rows]
+}
+
+priv fn bt_files_relative(f: BtFiles) -> Option<str> {
+    if f.root.is_empty() || f.at >= f.rows.len() { return .None }
+    let path = match f.rows[f.at].row.place {
+        .File(file) | .Folder(file) => file.clone(),
+        .Diff { path: file, .. } => return .Some(file.clone()),
+        _ => return .None,
+    }
+    let prefix = if f.root == "/" { "/" } else { "${f.root}/" }
+    if !path.starts_with(prefix) { return .None }
+    .Some(path[prefix.len()..path.len()].clone())
+}
+
+/// Tree and Git share a single focus target, selection and scroll position.
+priv fn bt_files_page(mut f: BtFiles) {
+    if f.review.pages.is_empty() { return }
+    let page = f.review.pages[f.review.pages.len() - 1]
+    f.rows = [BtFileItem { row: row.clone() } for row in page.rows]
+    f.at = page.at
+    f.top = page.top
+}
+
+priv fn bt_files_section(mut f: BtFiles, name: str) needs { look.Disk } {
+    if f.root.is_empty() { return }
+    if name == "focus_file_tree" {
+        if f.review.pages.is_empty() { return }
+        f.review = BtReview {}
+        f.rows = bt_files_list(f.root, f.root, 0)
+        f.at = 0
+        f.top = 0
+    } else {
+        f.review = bt_review_open(f.root, if name == "focus_changes" { 0u64 } else { 1u64 }, 256.0)
+        bt_files_page(mut f)
+    }
+}
+
+priv fn bt_files_step(mut f: BtFiles, delta: i64, count: u64) {
+    f.at = std.num.clamp(f.at.to_i64() + delta, 0, f.rows.len().saturating_sub(1u64).to_i64()).to_u64()
+    f.top = std.num.clamp(f.top, (f.at + 1).saturating_sub(count), f.at)
+}
+
+priv fn bt_files_choose(mut f: BtFiles, action: str, count: u64) -> Option<str> needs { look.Disk } {
+    if f.at >= f.rows.len() { return .None }
+    if !f.review.pages.is_empty() {
+        let last = f.review.pages.len() - 1
+        f.review.pages[last].at = f.at
+        f.review.pages[last].top = f.top
+        if action == "left" {
+            if last > 0 { bt_review_action(mut f.review, "back", count, 256.0) }
+            else { bt_files_section(mut f, "focus_file_tree"); return .None }
+        } else { bt_review_action(mut f.review, "enter", count, 256.0) }
+        bt_files_page(mut f)
+        return .None
+    }
+    let item = f.rows[f.at].clone()
+    let level = item.level
+    if action == "left" && !item.expanded {
+        while f.at > 0 && f.rows[f.at].level >= level && level > 0 { f.at -= 1 }
+        bt_files_step(mut f, 0, count)
+        return .None
+    }
+    if item.row.place is .File(path) && action == "enter" { return .Some(path.clone()) }
+    let .Folder(dir) = item.row.place else { return .None }
+    if action == "right" && item.expanded { bt_files_step(mut f, 1, count); return .None }
+    let updated: Vec<BtFileItem> = []
+    for i in 0u64..f.at { updated.push(f.rows[i].clone()) }
+    updated.push(BtFileItem { row: item.row.clone(), level, expanded: !item.expanded })
+    if !item.expanded { updated.append_move(bt_files_list(f.root, dir, level + 1)) }
+    let end = f.at + 1
+    while end < f.rows.len() && f.rows[end].level > level { end += 1 }
+    for i in end..f.rows.len() { updated.push(f.rows[i].clone()) }
+    f.rows = updated
+    f.top = std.num.min(f.top, f.rows.len().saturating_sub(count))
+    .None
+}
+
+priv fn bt_files_toggle(mut app: BtApp, win_id: u64, focus: bool, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
+    if app.wins[wi].model.files.root.is_empty() {
+        let path = bt_pane_cwd(app, win_id)
+        if !path.starts_with("/") { bt_set_toast(mut app, win_id, "No local folder", now_ns); return }
+        let root = std.sys.Fs.resolve(path) ?? path.clone()
+        app.wins[wi].model.files = BtFiles { root: root.clone(), rows: bt_files_list(root, root, 0) }
+    } else if !focus { app.wins[wi].model.files = BtFiles {} }
+    app.wins[wi].model.files.focused = focus
+    if focus { app.wins[wi].model.desk_focused = false }
+    bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+}
+
+priv fn bt_files_go(mut app: BtApp, win_id: u64, action: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
+    let count = bt_files_count(app.wins[wi].model)
+    match action {
+        "up" => bt_files_step(mut app.wins[wi].model.files, -1, count),
+        "down" => bt_files_step(mut app.wins[wi].model.files, 1, count),
+        "pageup" => bt_files_step(mut app.wins[wi].model.files, -count.to_i64(), count),
+        "pagedown" => bt_files_step(mut app.wins[wi].model.files, count.to_i64(), count),
+        "escape" | "tab" => app.wins[wi].model.files.focused = false,
+        "left" | "right" | "enter" => {
+            if bt_files_choose(mut app.wins[wi].model.files, action, count) is .Some(path) {
+                app.wins[wi].model.files.focused = false
+                bt_look_open(mut app, win_id, [path.clone()], mux, now_ns)
+            }
+        },
+        _ => return,
+    }
+    bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+}
+
+priv fn bt_draw_files(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+    let f = m.files
+    let caption = if f.review.pages.is_empty() { look.plain(std.path.file_name(f.root) ?? f.root.clone()) }
+        else if f.review.pages.len() > 1 { look.plain(f.review.pages[f.review.pages.len() - 1].title) }
+        else if f.review.tab == 0 { "Changes" } else { "Branches" }
+    let count = bt_files_count(m)
+    let dim = ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_REGULAR)
+    v.col("files", ui.Box { w: .Fixed { pt: bt_files_w(m) }, h: .Fill, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.row("root", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0 }) { mut v =>
+            bt_omp_icon(mut v, "folder", "▱", ch_quiet(pal))
+            v.text_box("folder", caption, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_MEDIUM))
+            ch_bar_button(mut v, "close_files", pal, "sidebar.left", "Hide Files", .Toolbar(.ShowFiles), 26.0, 14.0)
+        }
+        for i in f.top..std.num.min(f.rows.len(), f.top + count) {
+            let item = f.rows[i]
+            let active = f.focused && i == f.at
+            let folder = item.row.place is .Folder(_)
+            let style = v.style(ui.Style { radius: 6.0, clip_children: true, hover_bg: .Some(ch_fill(pal, 0.10, 0.06)), bg: .Some(if active { ch_tint(pal, .Accent, 0.18, 0.12) } else { ui.Color.clear() }) })
+            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(6.0 + item.level.to_f32() * 14.0, 0.0), style }) { mut v =>
+                v.on_click(.FilesRow(i))
+                v.describe(ch_selection(active), item.row.text.clone())
+                if folder { v.text("toggle", if item.expanded { "⌄" } else { "›" }, dim) }
+                else { v.spacer("indent", .Fixed { pt: 6.0 }, .Hug) }
+                bt_omp_icon(mut v, if folder { "folder" } else { "doc" }, if folder { "▱" } else { "▤" }, ch_quiet(pal))
+                let label = item.row.text
+                v.text_box("name", if folder && label.ends_with("/") { label[0..label.len() - 1].clone() } else { label.clone() }, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 12.0, ui.FACE_REGULAR))
+            }
+        }
+    }
+}

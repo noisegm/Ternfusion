@@ -154,19 +154,28 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
     v.col("general", ui.Box.col(8.0)) { mut v =>
         ch_section_label(mut v, pal, "Tabs and splits")
         v.col("rows", ch_group_box(mut v, pal)) { mut v =>
+            bt_settings_field(mut v, pal, m, "shell", "Shell", m.cfg.shell, "Login shell")
+            ch_inset_divider(mut v, "before_new_pane_program", pal)
+            if m.win_w < 820.0 {
+                v.row("new_pane_program_label", ch_row_box()) { mut v => ch_row_labels(mut v, pal, "New tabs and splits open", "What new tabs and splits start.") }
+            }
             v.row("new_pane_program", ch_row_box()) { mut v =>
-                ch_row_labels(mut v, pal, "New tabs and splits open", "")
-                for (name, title) in [("shell", "Shell"), ("agent", "Agent"), ("ask", "Ask every time"), ("profile", "Default")] {
+                if m.win_w >= 820.0 { ch_row_labels(mut v, pal, "New tabs and splits open", "What new tabs and splits start.") }
+                for (name, title) in [("shell", "Shell"), ("agent", "Agent"), ("ask", "Ask every time")] {
                     if name == "ask" && !(m.platform is ui.terminal.HostPlatform.MacOs) { continue }
-                    let selected = m.cfg.new_pane_program == name
+                    let selected = m.cfg.new_pane_program == name || (name == "shell" && m.cfg.new_pane_program == "profile")
                     let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
                     let width: f32 = if name == "ask" { 110.0 } else { 62.0 }
                     v.button_box(name, title, .Fixed { pt: width }, .Fixed { pt: 28.0 }, st, .SetPreference("new_pane_program", name.clone(), true))
                     v.describe(ch_selection(selected), "New tabs and splits open · $title")
                 }
             }
+            ch_inset_divider(mut v, "before_block_placement", pal)
+            if m.win_w < 820.0 {
+                v.row("block_placement_label", ch_row_box()) { mut v => ch_row_labels(mut v, pal, "Place new blocks", "Where blocks opened beside the focused one go.") }
+            }
             v.row("block_placement", ch_row_box()) { mut v =>
-                ch_row_labels(mut v, pal, "Place new blocks", "")
+                if m.win_w >= 820.0 { ch_row_labels(mut v, pal, "Place new blocks", "Where blocks opened beside the focused one go.") }
                 for (name, title) in [("fit", "Where they fit"), ("right", "Right"), ("below", "Below")] {
                     let selected = m.cfg.block_placement == name
                     let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
@@ -175,12 +184,17 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
                     v.describe(ch_selection(selected), "Place new blocks · $title")
                 }
             }
-            bt_settings_field(mut v, pal, m, "shell", "Shell", m.cfg.shell, "Login shell")
+            ch_inset_divider(mut v, "before_new_tabs_in_home", pal)
             bt_pref_pair(mut v, pal, "new_tabs_in_home", "New tabs start in", if m.cfg.new_tabs_in_home { "true" } else { "false" },
                 "Current directory", "false", "Start folder", "true", false)
+            ch_inset_divider(mut v, "before_start_folder", pal)
             bt_settings_field(mut v, pal, m, "start_folder", "Start folder", m.cfg.start_folder, "~")
+            ch_inset_divider(mut v, "before_tab_edge", pal)
+            if m.win_w < 820.0 {
+                v.row("tab_edge_label", ch_row_box()) { mut v => ch_row_labels(mut v, pal, "At the edge of a tab", "Where focus goes at the last block.") }
+            }
             v.row("tab_edge", ch_row_box()) { mut v =>
-                ch_row_labels(mut v, pal, "At the edge of a tab", "")
+                if m.win_w >= 820.0 { ch_row_labels(mut v, pal, "At the edge of a tab", "Where focus goes at the last block.") }
                 for (name, title) in [("stay", "Stay"), ("next", "Next tab"), ("wrap", "Wrap around")] {
                     let selected = m.cfg.tab_edge == name
                     let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
@@ -189,6 +203,7 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
                     v.describe(ch_selection(selected), "At the edge of a tab · $title")
                 }
             }
+            ch_inset_divider(mut v, "before_focus_follows_mouse", pal)
             bt_pref_toggle(mut v, pal, "focus_follows_mouse", "Focus follows mouse", m.cfg.focus_follows_mouse)
         }
     }

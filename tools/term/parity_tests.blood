@@ -1,0 +1,38 @@
+namespace bterm
+
+test "the Tern preset separates command scope, file focus and file toggle" {
+    let mac = ui.terminal.HostPlatform.MacOs
+    let km = bt_keymap_for(mac, BtConfig {})
+    assert km_match_event(km, bt_press(1u32, 107i32), mac) == .Some(BtAction.OpenPalette)
+    assert km_match_event(km, bt_press(3u32, 112i32), mac) == bt_do_named("show_commands")
+    assert km_match_event(km, bt_press(9u32, 101i32), mac) == .Some(BtAction.ShowFiles)
+    assert km_match_event(km, bt_press(3u32, 101i32), mac) == bt_do_named("focus_files")
+    assert km_match_event(km, bt_press(9u32, 104i32), mac) == bt_do_named("switch_host")
+    assert bt_do_named("switch_host") is .Some(_)
+    assert bt_do_named("focus_files") is .Some(_)
+    assert bt_do_named("show_commands") is .Some(_)
+}
+
+test "files navigation stays inside the visible rows and clamps at the ends" {
+    let f = BtFiles {}
+    for i in 0u64..10u64 { f.rows.push(BtFileItem { row: look.Row { text: "$i" } }) }
+    bt_files_step(mut f, 100, 4)
+    assert f.at == 9 && f.top == 6
+    bt_files_step(mut f, -7, 4)
+    assert f.at == 2 && f.top == 2
+    bt_files_step(mut f, -10, 4)
+    assert f.at == 0 && f.top == 0
+}
+
+test "relative paths keep nested file names and ignore placeholders" {
+    let f = BtFiles { root: "/project", rows: [BtFileItem { row: look.Row { text: "notes", place: .File("/project/src/notes") } }] }
+    assert bt_files_relative(f) == .Some("src/notes")
+    f.rows[0].row.place = .Nowhere
+    assert bt_files_relative(f) is .None
+}
+
+test "slide fades are capped at half of the interval" {
+    assert bt_slide_duration(1400.0, 15.0) == 1_400_000_000u64
+    assert bt_slide_duration(1400.0, 1.0) == 500_000_000u64
+    assert bt_slide_duration(0.0, 30.0) == 0u64
+}

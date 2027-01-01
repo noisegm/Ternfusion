@@ -33,7 +33,7 @@ priv fn bt_setting_page(key: str) -> str {
         "font_features" | "padding_x" | "padding_y" | "background_opacity" | "glass" => "Appearance",
         "unfocused_split_opacity" | "tabs" | "side_hidden" | "side_auto_hide" | "side_numbers" => "Appearance",
         "widgets" | "pane_headers" | "widget_bar" | "background_image" | "background_image_opacity" => "Appearance",
-        "background_slideshow" | "interface_layout" | "pane_gap" | "tmux_status" | "agent_activity" => "Appearance",
+        "background_shuffle" | "background_crossfade" | "background_fade_ms" | "background_slideshow" | "interface_layout" | "pane_gap" | "tmux_status" | "agent_activity" => "Appearance",
         "file_links" | "glimpse" => "Files & Editor",
         "option_as_alt" | "scrollback_lines" | "keep_lines" | "fold_output" | "shell_integration" => "Terminal",
         "confirm_large_pastes" | "sanitize_control_codes" | "program_notifications" | "quote_urls" | "scroll_speed" | "smooth_scroll" | "scrollbar" | "command_blocks" => "Terminal",

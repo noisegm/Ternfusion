@@ -89,22 +89,28 @@ priv fn bt_sequence_step(all: [BtSequence], pending: [BtChord], chord: BtChord) 
 
 /// Tern's shortcuts, as its settings guide and pages list them: the chord on a
 /// Mac, the chord elsewhere, the action. They are what a new user gets.
-priv const BT_TERN_KEYS: [(str, str, str); 85] = [
+priv const BT_TERN_KEYS: [(str, str, str); 93] = [
     ("cmd+a", "ctrl+alt+shift+a", "select_all"),
     ("opt+shift+cmd+left", "ctrl+alt+shift+home", "move_pane:left"),
     ("opt+shift+cmd+right", "ctrl+alt+shift+end", "move_pane:right"),
     ("opt+shift+cmd+up", "ctrl+alt+shift+pageup", "move_pane:up"),
     ("opt+shift+cmd+down", "ctrl+alt+shift+pagedown", "move_pane:down"),
     ("opt+shift+cmd+c", "ctrl+alt+shift+c", "copy_chat_link"),
-    ("cmd+k", "ctrl+shift+p", "toggle_command_palette"), ("cmd+shift+p", "ctrl+shift+f1", "toggle_command_palette"),
+    ("cmd+k", "ctrl+shift+p", "toggle_command_palette"), ("cmd+shift+p", "ctrl+shift+f1", "show_commands"),
     ("cmd+shift+k", "ctrl+shift+k", "clear_screen"), ("cmd+,", "ctrl+,", "open_settings"),
     ("cmd+n", "ctrl+shift+n", "new_window"), ("cmd+shift+i", "ctrl+shift+i", "notification_center"),
-    ("ctrl+cmd+e", "ctrl+shift+e", "show_files"), ("cmd+shift+e", "ctrl+0", "show_files"),
+    ("ctrl+cmd+h", "ctrl+shift+j", "switch_host"), ("ctrl+alt+down", "ctrl+alt+down", "peek_tabs"),
+    ("ctrl+shift+e", "ctrl+alt+shift+i", "focus_file_tree"),
+    ("ctrl+shift+g", "ctrl+alt+shift+v", "focus_changes"),
+    ("ctrl+shift+b", "ctrl+alt+shift+m", "focus_branches"),
+    ("opt+cmd+c", "ctrl+alt+shift+r", "copy_relative_path"),
+    ("ctrl+cmd+e", "ctrl+shift+e", "show_files"), ("cmd+shift+e", "ctrl+0", "focus_files"),
     ("cmd+shift+s", "ctrl+shift+\\", "toggle_tab_orientation"), ("cmd+b", "ctrl+alt+shift+\\", "toggle_sidebar"),
     ("ctrl+alt+up", "ctrl+alt+up", "mission_control"), ("cmd+q", "alt+f4", "quit"),
     ("cmd+t", "ctrl+shift+t", "new_tab"), ("cmd+shift+t", "ctrl+shift+`", "new_block"),
     ("cmd+shift+a", "ctrl+shift+a", "agent_chat"), ("cmd+shift+b", "ctrl+shift+b", "browser_block"),
-    ("opt+cmd+g", "ctrl+alt+shift+g", "show_changes"), ("opt+cmd+e", "ctrl+alt+shift+e", "canvas_block"),
+    ("opt+cmd+f", "ctrl+alt+shift+x", "new_files_block"), ("cmd+enter", "ctrl+alt+enter", "keep_quick_tab"),
+    ("opt+cmd+g", "ctrl+alt+shift+g", "new_git_block"), ("opt+cmd+e", "ctrl+alt+shift+e", "canvas_block"),
     ("cmd+d", "ctrl+shift+enter", "new_split:right"), ("cmd+shift+d", "ctrl+shift+o", "new_split:down"),
     ("cmd+w", "ctrl+shift+w", "close_surface"), ("opt+cmd+w", "ctrl+shift+q", "close_tab"),
     ("opt+shift+cmd+t", "ctrl+alt+shift+u", "reopen_closed"), ("cmd+shift+enter", "ctrl+shift+r", "toggle_split_zoom"),

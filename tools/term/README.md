@@ -50,9 +50,12 @@ Write or Edit result to open the file without leaving the chat. The agent's visi
 still determine which details reach the terminal.
 
 Click the branch under the composer to review changes in the same pane.
-The **Git Changes Here** and **Files Here** shortcuts use the same review
-panel in omp. On a Mac, press Option+Cmd+G or Cmd+Shift+E respectively.
-Cmd+Shift+G goes to a folder and Cmd+Shift+F searches the project, as in Tern.
+With the Tern keyboard preset on macOS, Ctrl+Cmd+E toggles the Files
+sidebar and Cmd+Shift+E focuses it. Neither action splits the active pane.
+Use Option+Cmd+F for a separate files block or Option+Cmd+G for a Git block.
+The corresponding control actions are `show_files`, `focus_files`,
+`new_files_block` and `new_git_block`. Cmd+Shift+G goes to a folder and
+Cmd+Shift+F searches the project. Ctrl+Option+Down previews the tabs.
 
 While a window edge is dragged, the chat wraps again, the composer stays at the
 bottom and replies keep arriving. A reader who scrolled up keeps the same words

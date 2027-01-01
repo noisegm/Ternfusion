@@ -81,8 +81,17 @@ priv fn bt_settings_windows(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
                 let sooner = bt_fmt_f32_toml(std.num.max(1.0f32, delay - 1.0f32))
                 let later = bt_fmt_f32_toml(std.num.min(86400.0f32, delay + 1.0f32))
                 let seconds = bt_fmt_f32_toml(delay)
-                ch_settings_stepper(mut v, "slideshow", pal, "Slideshow interval", "$seconds s",
+                ch_settings_stepper(mut v, "slideshow", pal, "Change every", "$seconds s",
                     .SetPreference("background_slideshow", sooner, false), .SetPreference("background_slideshow", later, false), "For folders with multiple images")
+                bt_pref_toggle(mut v, pal, "background_shuffle", "Shuffle", m.cfg.background_shuffle)
+                bt_pref_toggle(mut v, pal, "background_crossfade", "Crossfade", m.cfg.background_crossfade)
+                if m.cfg.background_crossfade {
+                    let ms = m.cfg.background_fade_ms
+                    let less = bt_fmt_f32_toml(std.num.max(0.0f32, ms - 100.0f32))
+                    let more = bt_fmt_f32_toml(std.num.min(60000.0f32, ms + 100.0f32))
+                    ch_settings_stepper(mut v, "fade", pal, "Fade duration", "${ms.to_u64()} ms",
+                        .SetPreference("background_fade_ms", less, false), .SetPreference("background_fade_ms", more, false))
+                }
             }
         }
     }

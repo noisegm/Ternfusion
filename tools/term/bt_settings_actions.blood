@@ -4,6 +4,13 @@ namespace bterm
 /// None of these sends editor key sequences into the foreground process.
 priv fn bt_settings_extra_actions() -> Vec<BtDo> {
     [
+        BtDo { name: "switch_host", title: "Switch host…", group: "Tabs and sessions" },
+        BtDo { name: "peek_tabs", title: "Peek at tabs", group: "Tabs and sessions" },
+        BtDo { name: "focus_file_tree", title: "Focus file tree", group: "Files" },
+        BtDo { name: "focus_changes", title: "Focus changes", group: "Files" },
+        BtDo { name: "focus_branches", title: "Focus branches", group: "Files" },
+        BtDo { name: "copy_relative_path", title: "Copy relative path", group: "Files" },
+        BtDo { name: "focus_files", title: "Focus Files", group: "Window" },
         BtDo { name: "switch_session", title: "Switch session…", group: "Tabs and sessions" },
         BtDo { name: "find_pane", title: "Find pane in all sessions…", group: "Tabs and sessions" },
         BtDo { name: "show_running", title: "Show running tabs…", group: "Tabs and sessions" },
@@ -143,14 +150,21 @@ priv fn bt_settings_run_action(mut app: BtApp, win_id: u64, name: str, mux: view
         if action == name { bt_prompt(mut app, win_id, prefix, now_ns); return true }
     }
     match name {
-        "switch_session" | "show_running" | "find_pane" | "theme" | "show_commands" => {
+        "peek_tabs" => {
+            let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return true
+            app.wins[wi].model.peek = !app.wins[wi].model.peek
+            app.wins[wi].model.peek_at = app.wins[wi].model.ws.active
+            bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+        },
+        "switch_host" | "switch_session" | "show_running" | "find_pane" | "theme" | "show_commands" => {
             let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return true
             app.wins[wi].model.overlay = .None
             bt_exec_action(mut app, win_id, .OpenPalette, mux, now_ns)
             if name == "show_running" || name == "find_pane" {
                 bt_settings_matching_panes(mut app.wins[wi].model, name == "show_running")
             }
-            let scope: u64 = match name { "show_commands" => 1, "switch_session" => 5, "theme" => 7, _ => 6 }
+            if name == "switch_host" { bt_host_entries(mut app.wins[wi].model, bt_hosts()) }
+            let scope: u64 = match name { "show_commands" => 1, "switch_session" | "switch_host" => 5, "theme" => 7, _ => 6 }
             bt_palette_scope(mut app.wins[wi].model, scope)
         },
         "toggle_appearance" => {
@@ -167,6 +181,19 @@ priv fn bt_settings_run_action(mut app: BtApp, win_id: u64, name: str, mux: view
             } else { bt_settings_visit(mut app.wins[wi].model, .Terminal) }
         },
         "new_shell_block" => bt_new_block(mut app, win_id, "", mux, now_ns),
+        "focus_file_tree" | "focus_changes" | "focus_branches" => {
+            let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return true
+            bt_files_toggle(mut app, win_id, true, mux, now_ns)
+            bt_files_section(mut app.wins[wi].model.files, name)
+            app.wins[wi].model.dirty = true
+        },
+        "copy_relative_path" => {
+            let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return true
+            if bt_files_relative(app.wins[wi].model.files) is .Some(path) {
+                if !bt_clip_write(mut app, wi, path) { bt_set_toast(mut app, win_id, "Could not copy path", now_ns) }
+            } else { bt_set_toast(mut app, win_id, "Select a file or folder first", now_ns) }
+        },
+        "focus_files" => bt_files_toggle(mut app, win_id, true, mux, now_ns),
         "new_files_block" => bt_look_open(mut app, win_id, [], mux, now_ns),
         "new_git_block" => bt_look_open(mut app, win_id, ["changes"], mux, now_ns),
         "open_carly_memory" => {
@@ -207,4 +234,19 @@ priv fn bt_settings_run_action(mut app: BtApp, win_id: u64, name: str, mux: view
         _ => return false,
     }
     true
+}
+
+/// Hold the names and addresses visible when the picker opened.
+priv fn bt_host_entries(mut m: BtWinModel, hosts: Vec<BtHost>) {
+    m.host_picker = true
+    m.host_choices = hosts.clone()
+    let here = if m.platform is ui.terminal.HostPlatform.MacOs { "Mac    This Mac" } else { "Local    This computer" }
+    m.palette_entries.push(BtPaletteEntry { title: "$here · current", category: "Hosts", shortcut: "", action: .SelectTab(m.ws.active), theme_idx: .None })
+    for i in 0u64..m.host_choices.len() {
+        let h = m.host_choices[i]
+        m.palette_entries.push(BtPaletteEntry { title: ch_sanitize_title_bounded("${h.name}    ${h.at}", 256), category: "Hosts", shortcut: "", action: .SelectHost(i), theme_idx: .None })
+    }
+    if bt_do_named("add_remote_host") is .Some(add) {
+        m.palette_entries.push(BtPaletteEntry { title: "Add remote host…", category: "Add", shortcut: if m.platform is ui.terminal.HostPlatform.MacOs { "⌃⌘N" } else { "" }, action: add, theme_idx: .None })
+    }
 }

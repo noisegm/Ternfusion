@@ -16,6 +16,8 @@ priv struct BtBackdrop {
     frames: Vec<BtFrame> = [],
     frame: u64 = 0u64,
     next_file_ns: u64 = 0u64,
+    shuffle: bool = true, reduced: bool = false,
+    fade_start: u64 = 0, fade_ns: u64 = 0,
     next_frame_ns: u64 = 0u64,
     /// Counts the pictures shown, so that each window knows when to upload.
     generation: u64 = 0u64,
@@ -221,7 +223,9 @@ priv fn bt_backdrop_step(mut b: BtBackdrop, source: str, slideshow_s: f32, hidde
         b.at = 0u64
         load = true
     } else if b.files.len() > 1u64 && now_ns >= b.next_file_ns && !hidden {
-        b.at = (b.at + 1u64) % b.files.len()
+        // Keep the sorted list intact so disabling shuffle resumes file name order.
+        let jump = if b.shuffle { 1u64 + (now_ns / 1009u64) % (b.files.len() - 1u64) } else { 1u64 }
+        b.at = (b.at + jump) % b.files.len()
         load = true
     }
     if load {
@@ -235,8 +239,8 @@ priv fn bt_backdrop_step(mut b: BtBackdrop, source: str, slideshow_s: f32, hidde
         b.generation += 1u64
         return true
     }
-    if bt_video_step(mut b, hidden) { return true }
-    if b.frames.len() > 1u64 && now_ns >= b.next_frame_ns && !hidden {
+    if bt_video_step(mut b, hidden || b.reduced) { return true }
+    if b.frames.len() > 1u64 && now_ns >= b.next_frame_ns && !hidden && !b.reduced {
         b.frame = (b.frame + 1u64) % b.frames.len()
         b.next_frame_ns = now_ns.saturating_add(b.frames[b.frame].delay_ms * 1_000_000u64)
         b.generation += 1u64
@@ -246,7 +250,7 @@ priv fn bt_backdrop_step(mut b: BtBackdrop, source: str, slideshow_s: f32, hidde
 }
 
 /// Gives a window the picture it does not have yet.
-priv fn bt_backdrop_put(mut app: BtApp, wi: u64) needs { ui.WindowHost } {
+priv fn bt_backdrop_put(mut app: BtApp, wi: u64, slide: bool = false) needs { ui.WindowHost } {
     let win: u64 = app.wins[wi].model.win_id
     let old: ui.ImageId = ui.ImageId.none()
     let at: u64 = app.extra.backdrop.shown.len()
@@ -256,6 +260,12 @@ priv fn bt_backdrop_put(mut app: BtApp, wi: u64) needs { ui.WindowHost } {
             old = app.extra.backdrop.shown[i].image
             at = i
         }
+    }
+    if slide && app.extra.backdrop.fade_ns > 0 && !old.is_none() {
+        app.wins[wi].model.prior_slide = old
+        app.wins[wi].model.prior_w = app.wins[wi].model.backdrop_w
+        app.wins[wi].model.prior_h = app.wins[wi].model.backdrop_h
+        old = ui.ImageId.none()
     }
     let now: ui.ImageId = if app.extra.backdrop.frames.is_empty() {
         if !old.is_none() { app.wins[wi].sh.release_image(old) }
@@ -282,8 +292,35 @@ priv fn bt_backdrop_tick(mut app: BtApp, now_ns: u64) needs { web.Web, ui.Window
         app.extra.backdrop.seen_ns = now_ns.saturating_add(400_000_000u64)
         app.extra.backdrop.hidden = web.system().contains("\nhidden")
     }
+    let changing = source != app.extra.backdrop.source
+    let before = app.extra.backdrop.at
+    let reduced = !source.is_empty() && web.reduced_motion()
+    app.extra.backdrop.reduced = reduced
+    app.extra.backdrop.shuffle = app.cfg.background_shuffle
     let _ = bt_backdrop_step(mut app.extra.backdrop, source, turn, app.extra.backdrop.hidden, now_ns)
-    for wi in 0u64..app.wins.len() { bt_backdrop_put(mut app, wi); bt_page_put(mut app, wi) }
+    let slide = before != app.extra.backdrop.at && !changing && !app.extra.backdrop.frames.is_empty()
+    if changing || reduced || !app.cfg.background_crossfade || app.extra.backdrop.frames.is_empty() {
+        app.extra.backdrop.fade_ns = 0
+    } else if slide {
+        app.extra.backdrop.fade_start = now_ns
+        app.extra.backdrop.fade_ns = bt_slide_duration(app.cfg.background_fade_ms, turn)
+    }
+    let elapsed = now_ns.saturating_sub(app.extra.backdrop.fade_start)
+    if elapsed >= app.extra.backdrop.fade_ns { app.extra.backdrop.fade_ns = 0 }
+    for wi in 0u64..app.wins.len() {
+        if (slide || app.extra.backdrop.fade_ns == 0) && !app.wins[wi].model.prior_slide.is_none() {
+            app.wins[wi].sh.release_image(app.wins[wi].model.prior_slide)
+            app.wins[wi].model.prior_slide = ui.ImageId.none()
+            app.wins[wi].model.slide_alpha = 1.0
+            app.wins[wi].model.dirty = true
+        }
+        bt_backdrop_put(mut app, wi, slide)
+        if !app.wins[wi].model.prior_slide.is_none() && app.extra.backdrop.fade_ns > 0 {
+            app.wins[wi].model.slide_alpha = elapsed.to_f32() / app.extra.backdrop.fade_ns.to_f32()
+            app.wins[wi].model.dirty = true
+        }
+        bt_page_put(mut app, wi)
+    }
 }
 
 /// `ctl backdrop`: what is behind the panes.
@@ -292,4 +329,8 @@ priv fn bt_backdrop_said(b: BtBackdrop) -> str {
     if b.frames.is_empty() { return "${b.source}: not a picture that can be shown\n" }
     let playing: str = if b.video.is_empty() { "" } else { "  video ${b.generation}${if b.paused { " paused" } else { "" }}" }
     "${b.files[b.at]}  ${b.frames[b.frame].w}x${b.frames[b.frame].h}  frame ${b.frame + 1u64} of ${b.frames.len()}  picture ${b.at + 1u64} of ${b.files.len()}$playing\n"
+}
+
+priv fn bt_slide_duration(ms: f32, interval_s: f32) -> u64 {
+    std.f32.min(ms, interval_s * 500.0).to_u64() * 1_000_000u64
 }

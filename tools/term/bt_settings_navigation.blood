@@ -6,7 +6,7 @@ priv fn bt_settings_terms(tab: BtSettingsTab) -> str {
     match tab {
         .General => "start folder shell tabs splits home folder current directory copy on select links browser click new pane program agent profile focus follows mouse place new blocks where they fit right below ask every time at the edge of a tab stay next tab wrap around",
         .Agents => "agent default model engine opens placement split replace new tab chat style reader spine console fold work finished thinking thought lines context line composer notifications attention bring middle turn finished dock badge sound while blood in front hibernation hibernate idle panes live voice microphone speaker echo cancellation noise suppression auto gain",
-        .Appearance => "theme light dark palette opacity glass window font typography padding cell width line height widgets pane headers tabs sidebar numbers auto hide interface layout rail float tiles studio dock gap tmux status balance splits background image opacity slideshow clock usage cpu memory omp system import source video gif custom family opentype ligatures",
+        .Appearance => "theme light dark palette opacity glass window font typography padding cell width line height widgets pane headers tabs sidebar numbers auto hide interface layout rail float tiles studio dock gap tmux status balance splits background image opacity slideshow shuffle crossfade fade duration clock usage cpu memory omp system import source video gif custom family opentype ligatures",
         .Files => "files editor open file path reveal click preview hidden markdown rendered source wrap code text line numbers absolute relative hybrid auto save language servers lsp",
         .Terminal => "scroll speed smooth scrolling scrollbar scrollback saved lines native command output cursor clipboard shell integration command blocks fold output prompt completion confirm large pastes sanitize control codes program notifications quote urls hidden links segments directory git time status duration host blocks text fill",
         .Commands => "command views lenses native output git status log du ls docker ps cargo npm pytest kubectl",
@@ -130,7 +130,10 @@ priv fn bt_settings_input(mut m: BtWinModel, ev: ui.engine.HostEvent, ime: str) 
                 m.pending_msgs.push(bt_tool_message(m.settings_edit, m.settings_value))
             }
         }
-        if ev.a == ui.engine.HOST_KEY_ESCAPE && m.settings_search { m.settings_query = "" }
+        if ev.a == ui.engine.HOST_KEY_ESCAPE && m.settings_search {
+            if m.settings_query.is_empty() && !editing { m.pending_msgs.push(.CloseOverlay) }
+            m.settings_query = ""
+        }
         m.settings_edit = ""
         m.settings_search = false
         m.settings_value = ""
@@ -141,19 +144,19 @@ priv fn bt_settings_input(mut m: BtWinModel, ev: ui.engine.HostEvent, ime: str) 
 
 priv fn bt_settings_search_box(m: BtWinModel, pal: ChPalette, compact: bool, mut v: ui.View<BtMsg>) {
     let active = m.settings_search
-    let ink = if active { ch_accent(pal, 1.0) } else { ch_quiet(pal) }
+    let ink = ch_quiet(pal)
     v.row("search", ui.Box {
         h: .Fixed { pt: 30.0 }, align: .Center, gap: 5.0, pad: ui.Insets.xy(7.0, 0.0),
         style: v.style(ui.Style { bg: .Some(ch_line(pal, 0.05)), corners: .Squircle, radius: 8.0,
-            border: .Some(if active { ink } else { ch_line(pal, 0.12) }), border_w: 1.0 }),
+            border: .Some(if active { ch_or(pal, 0x007DB0, 0x157573, ch_role(pal, .Accent)) } else { ch_line(pal, 0.12) }), border_w: 1.0 }),
     }) { mut v =>
         v.row("input", ui.Box { h: .Fill, align: .Center, gap: 6.0 }) { mut v =>
             v.on_click(.SettingsSearch(false))
             v.describe(0u8, "Search settings")
             ch_symbol(mut v, "magnifyingglass", 16.0, 12.0, ink)
             if !compact {
-                let shown = if !active && m.settings_query.is_empty() { "Search settings" } else { ch_sanitize_long_middle(m.settings_query, 15) }
-                let caret = if active { "▏" } else { "" }
+                let shown = if m.settings_query.is_empty() { "Search settings" } else { ch_sanitize_long_middle(m.settings_query, 15) }
+                let caret = if active && !m.settings_query.is_empty() { "▏" } else { "" }
                 v.text("value", "$shown$caret", ch_text_style(mut v, ink, 12.0, ui.FACE_REGULAR))
             }
         }

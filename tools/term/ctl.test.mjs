@@ -439,7 +439,12 @@ test("the files pane follows the folder of the pane you work in", { skip }, asyn
   await m.start();
   await run(m, "1.1", `cd '${path.join(m.root, "one")}'`, "$");
   await until(() => m.pane("1.1").cwd.endsWith("/one"), "the folder");
-  m.ok("do", "show_files");
+  // The window sidebar is independent of the optional following split.
+  for (const action of ["show_files", "focus_files", "show_files"]) {
+    m.ok("do", action);
+    assert.equal(m.panes().length, 1, action);
+  }
+  m.ok("do", "new_files_block");
   await until(() => m.panes().length === 2, "the files pane");
   const files = m.panes().find((p) => p.pane !== 1);
   const id = `${files.window}.${files.pane}`;
