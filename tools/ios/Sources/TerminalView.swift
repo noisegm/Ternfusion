@@ -35,6 +35,8 @@ struct TerminalView: View {
   @State private var notice = ""
   @State private var revision = 0
   @State private var linked = false
+  // Outlives a restarted poll, so that input does not ask for the clips again.
+  @State private var clipWait = 0
 
   var body: some View {
     VStack(spacing: 0) {
@@ -43,7 +45,10 @@ struct TerminalView: View {
         HStack {
           Label(problem, systemImage: "wifi.exclamationmark")
           Spacer()
-          Button("Retry") { revision += 1 }
+          Button("Retry") {
+            clipWait = 0
+            revision += 1
+          }
         }
         .font(.callout).padding().background(.orange.opacity(0.16))
       }
@@ -172,6 +177,7 @@ struct TerminalView: View {
     }
     .task(id: revision) { await poll() }
     .onChange(of: phase) {
+      clipWait = 0
       revision += 1
       if phase == .active { Task { await Alerts.endLive(client) } }
       if alerts && phase == .background { Alerts.enableRemoteStart() }
@@ -270,11 +276,19 @@ struct TerminalView: View {
     var last = ""
     while !Task.isCancelled {
       do {
+        // The screen does not wait for the session list to come first.
+        let selected: String? = if case .session(let name) = target { name } else { nil }
+        async let screenReply = client.screen(selected)
         let list = try await client.sessions()
-        let recordings = try await client.clips()
+        // The clips change rarely: asked for at first, on Retry and every tenth round.
+        if clipWait <= 0 {
+          clips = try await client.clips()
+          clipWait = 10
+        }
+        clipWait -= 1
+        let recordings = clips
         try Task.checkCancellation()
         sessions = list
-        clips = recordings
         loading = false
         problem = ""
         let messages = changes.notices(for: list, settings: alertSettings)
@@ -289,7 +303,8 @@ struct TerminalView: View {
         }
         switch target {
         case .session(let name) where list.contains(where: { $0.name == name }):
-          let text = try await client.call("screen", name, ChatTranscript.format)
+          // A failure counts only for a session that is still listed.
+          guard name == selected, let text = try await screenReply?.get() else { break }
           try Task.checkCancellation()
           if text != last || display.characters.isEmpty {
             transcript = ChatTranscript(text)
@@ -405,6 +420,19 @@ private struct ConsoleOutput: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .background(Color(white: 0.07))
     .scrollDismissesKeyboard(.interactively)
+  }
+}
+
+extension Keep {
+  /// The screen of `name`, or its failure for the caller to weigh once it knows
+  /// whether that session is still there.
+  fileprivate func screen(_ name: String?) async -> Result<String, Error>? {
+    guard let name else { return nil }
+    do {
+      return .success(try await call("screen", name, ChatTranscript.format))
+    } catch {
+      return .failure(error)
+    }
   }
 }
 

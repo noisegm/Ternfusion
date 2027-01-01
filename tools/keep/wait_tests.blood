@@ -1,0 +1,38 @@
+namespace keep
+
+/// The reads a wait of `ms` asks for, one round each 100 ms, of a program that
+/// printed at `printed_ms` (and, before it, long ago).
+priv fn reads_of(ms: i64, printed_ms: i64) -> u64 {
+    let start: i64 = 1_000_000_000_000i64
+    let asked_at: i64 = 0
+    let reads: u64 = 0
+    for round in 0i64..ms / 100i64 {
+        let now = start + round * 100_000_000i64
+        let quiet = if round * 100i64 >= printed_ms { round * 100i64 - printed_ms } else { 60_000i64 }
+        if worth_reading(asked_at, now, quiet, false) { asked_at = now; reads += 1 }
+    }
+    reads
+}
+
+test "a wait for text reads a quiet program every two seconds, not every round" {
+    assert reads_of(10_000i64, 1_000_000i64) == 5u64
+    assert reads_of(60_000i64, 1_000_000i64) == 30u64
+}
+
+test "a wait for text reads again at once after the program prints" {
+    let start: i64 = 1_000_000_000_000i64
+    // Printed 50 ms ago, asked for 100 ms ago.
+    assert worth_reading(start, start + 100_000_000i64, 50i64, false)
+    // Printed 150 ms ago, before it was asked for.
+    assert !worth_reading(start, start + 100_000_000i64, 150i64, false)
+    assert reads_of(10_000i64, 3_000i64) == 6u64
+}
+
+test "a wait for text reads first, last, after a clock step and from old keepers" {
+    let start: i64 = 1_000_000_000_000i64
+    assert worth_reading(0i64, start, 60_000i64, false)
+    assert worth_reading(start, start + 100_000_000i64, 60_000i64, true)
+    assert worth_reading(start, start - 1i64, 60_000i64, false)
+    // A keeper that does not say how long it has been quiet counts as printing.
+    assert worth_reading(start, start + 100_000_000i64, 0i64, false)
+}

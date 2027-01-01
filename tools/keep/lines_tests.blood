@@ -1,0 +1,45 @@
+namespace keep
+
+
+priv fn held(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "" }
+
+@timeout(ms: 120000)
+test "the same lines are not written twice, and a change, a lost file and a day are" {
+    provide { std.sys.Host } {
+        let path = std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "keep-lines-test-${std.sys.Clock.wall().ns}")
+        let was = Written {}
+        let now: i64 = 1_000_000_000_000i64
+        write_changed(path, std.bytes.of_str("one"), mut was, now)
+        assert held(path) == "one"
+        // Put something else in its place: an unchanged screen leaves it alone.
+        write_private(path, std.bytes.of_str("kept"))?
+        write_changed(path, std.bytes.of_str("one"), mut was, now + 1i64)
+        assert held(path) == "kept"
+        // A change of the same length is written.
+        write_changed(path, std.bytes.of_str("two"), mut was, now + 2i64)
+        assert held(path) == "two"
+        // A file that has gone is written again.
+        std.sys.Fs.remove(path)?
+        write_changed(path, std.bytes.of_str("two"), mut was, now + 3i64)
+        assert held(path) == "two"
+        // A day later it is written so that it does not look left behind.
+        write_private(path, std.bytes.of_str("old"))?
+        write_changed(path, std.bytes.of_str("two"), mut was, now + 3i64 + SAME_AGAIN_NS)
+        assert held(path) == "two"
+        std.sys.Fs.remove(path)?
+    }
+}
+
+test "lines that could not be written are tried again" {
+    provide { std.sys.Host } {
+        let folder = std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "keep-lines-none-${std.sys.Clock.wall().ns}")
+        let path = std.path.join(folder, "a.lines")
+        let was = Written {}
+        write_changed(path, std.bytes.of_str("one"), mut was, 1_000i64)
+        assert was.at == 0i64
+        std.sys.Fs.make_dir_all(folder)?
+        write_changed(path, std.bytes.of_str("one"), mut was, 2_000i64)
+        assert held(path) == "one"
+        std.sys.Fs.remove(path)?
+    }
+}

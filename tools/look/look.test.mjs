@@ -2374,6 +2374,7 @@ function openPage(html, url) {
     fetch: (to, init) => fetch(url.origin + to, init),
     setInterval: () => 0,
     crypto,
+    AbortSignal,
     TextEncoder,
     TextDecoder,
     btoa,

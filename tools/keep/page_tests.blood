@@ -1,0 +1,73 @@
+namespace keep
+
+/// Runs the page's script against a stand-in for the browser and the keeper, and
+/// counts what it asks for and builds.
+priv const PAGE_HARNESS: str = r##"
+const counts = { sessions: 0, clips: 0, screen: 0, clip: 0 }, built = { list: 0, clips: 0, screen: 0, more: 0 };
+const element = (id) => ({ id, value: "", textContent: "", style: {}, append() {}, addEventListener() {}, replaceChildren() { built[id]++; } });
+const elements = {};
+const documentStub = { hidden: false, getElementById: (id) => elements[id] ||= element(id), createElement: () => element("new") };
+let tick = null;
+const page = new Function("document", "location", "setInterval", "alert", SCRIPT + "\nreturn { draw, play, answer(f) { ask = f; } };")(
+  documentStub, { hash: "" }, (f) => { tick = f; }, () => {});
+let text = "one", hold = null;
+page.answer(async (op) => {
+  counts[op]++;
+  if (hold) await hold;
+  if (op === "sessions") return { ok: true, text: JSON.stringify([{ name: "a", state: "working", quiet_ms: counts.sessions }]) };
+  if (op === "clips") return { ok: true, text: '["c.cast"]' };
+  if (op === "clip") return { ok: true, text: '{"version":2}\n[0,"o","x"]\n[0,"o","y"]\n' };
+  return { ok: true, text };
+});
+const settle = () => new Promise((done) => setImmediate(done));
+const show = (what) => console.log(what, JSON.stringify(counts), JSON.stringify(built));
+(async () => {
+  await settle();
+  built.more = 0;
+  for (let i = 0; i < 20; i++) await page.draw();
+  show("still");
+  text = "two";
+  await page.draw();
+  show("changed");
+  let open;
+  hold = new Promise((done) => { open = done; });
+  tick(); tick(); tick();
+  const first = page.draw(), second = page.draw();
+  open(); hold = null;
+  await first; await second;
+  show("slow");
+  await page.play("c.cast");
+  for (let i = 0; i < 3; i++) await page.draw();
+  show("clip");
+})();
+"##
+
+test "the page builds only what changed, asks for clips rarely and runs one round at a time" {
+    provide { std.sys.Host } {
+        let page = "$PAGE$PAINT$CONTROLS"
+        let found: Option<u64> = try std.text.find(page, "<script>")
+        let closed: Option<u64> = try std.text.find(page, "</script>")
+        let from = found ?? 0u64
+        let to = closed ?? 0u64
+        assert from > 0u64 && to > from
+        let script = std.json.encode(page[from + 8u64..to].clone())
+        let file = std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "keep-page-test-${std.sys.Clock.wall().ns}.js")
+        std.sys.Fs.write(file, std.bytes.of_str("const SCRIPT = $script;\n$PAGE_HARNESS"))?
+        let cmd = std.sys.command("node")
+        std.sys.arg(mut cmd, file)
+        let ran: Option<std.sys.Output> = try std.sys.Process.run_status(cmd)
+        std.sys.Fs.remove(file)?
+        // Without node there is nothing to run the page with.
+        let .Some(out) = ran else { return }
+        assert out.status is .Code(code) && code == 0
+        let lines = std.text.split(std.text.trim(out.stdout), "\n")
+        assert lines.len() == 4u64
+        // Twenty-one rounds of a still screen.
+        assert lines[0] == "still {\"sessions\":21,\"clips\":3,\"screen\":21,\"clip\":0} {\"list\":1,\"clips\":1,\"screen\":1,\"more\":0}"
+        assert lines[1] == "changed {\"sessions\":22,\"clips\":3,\"screen\":22,\"clip\":0} {\"list\":1,\"clips\":1,\"screen\":2,\"more\":0}"
+        // Ticks and presses during a slow round make one round after it, not five.
+        assert lines[2] == "slow {\"sessions\":24,\"clips\":3,\"screen\":24,\"clip\":0} {\"list\":1,\"clips\":1,\"screen\":2,\"more\":0}"
+        // A clip that has ended is painted once; the clip buttons show which plays.
+        assert lines[3] == "clip {\"sessions\":27,\"clips\":4,\"screen\":24,\"clip\":1} {\"list\":1,\"clips\":2,\"screen\":3,\"more\":0}"
+    }
+}

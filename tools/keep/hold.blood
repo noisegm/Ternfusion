@@ -120,6 +120,7 @@ priv fn serve(name: str, words: [str], door: std.os.Fd) -> bool needs { Keep, pt
     }
     // When the lines on disk last matched, while they do not.
     let unwritten: Option<i64> = .None
+    let written = Written {}
     let last_input: i64 = 0
     let answered: u64 = 0u64
     let typed: Vec<u8> = []
@@ -145,7 +146,7 @@ priv fn serve(name: str, words: [str], door: std.os.Fd) -> bool needs { Keep, pt
         watchers = stay
         if unwritten is .Some(since) {
             let quiet: bool = came[0] == 0i16 && std.sys.Clock.wall().ns - printed >= REST_MS.to_i64() * 1_000_000i64
-            if (quiet || std.sys.Clock.wall().ns - since >= MOST_UNWRITTEN_NS) && write_lines(name, mut screen, p.line_mode()) { unwritten = .None }
+            if (quiet || std.sys.Clock.wall().ns - since >= MOST_UNWRITTEN_NS) && write_lines(name, mut screen, p.line_mode(), mut written) { unwritten = .None }
         }
         // The program printed.
         if (came[0] & (std.os.POLLIN | std.os.POLLHUP | std.os.POLLERR)) != 0i16 { printed = std.sys.Clock.wall().ns; over = !pass_on(mut p, mut guest, mut screen, mut seen, mut events, mut typed, mut clip, mut pictures); if unwritten is .None { unwritten = .Some(printed) } }

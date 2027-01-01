@@ -1,0 +1,90 @@
+namespace keep
+
+/// Two connected ends, as plain numbers: ours, and the one a browser would hold.
+priv fn ends() -> (i32, i32) needs { std.sys.Unix } {
+    let made = try std.sys.Unix.pair()
+    match move made {
+        .Ok(both) => {
+            let (ours, theirs) = move both
+            (std.os.into_raw(move ours), std.os.into_raw(move theirs))
+        },
+        .Err(_) => (-1i32, -1i32),
+    }
+}
+
+// The door below is one end of a pair that nothing is written to, so it never
+// has anyone to let in: the tests let connections in themselves. They ask for
+// what has a short answer: the page is larger than what such a pair holds unread.
+
+test "a silent connection does not hold up the next, and is closed in the end" {
+    provide { std.sys.Host, std.os.Libc } {
+        let (door, other) = ends()
+        let listener: std.os.Fd = std.os.from_raw(door)
+        let (silent, silent_far) = ends()
+        let (asking, asking_far) = ends()
+        let waiting: Vec<Waiting> = []
+        let invite = Invitation {}
+        let asked: Vec<(u64, str)> = []
+        let key: [u8; 32] = [7u8; 32]
+        let started = std.sys.Clock.wall().ns
+        let_in(mut waiting, silent, started)
+        let_in(mut waiting, asking, started)
+        assert send_raw(asking_far, "GET /x HTTP/1.1\r\n\r\n")
+        serve_round(listener, mut waiting, key[0..32], mut invite, mut asked)
+        assert std.sys.Clock.wall().ns - started < 1_000_000_000i64
+        assert waiting.len() == 1u64
+        assert (utf8(hear(asking_far).view_of()) ?? "").starts_with("HTTP/1.1 401 ")
+        // Its time is up.
+        waiting[0u64].until = 1i64
+        serve_round(listener, mut waiting, key[0..32], mut invite, mut asked)
+        assert waiting.is_empty()
+        assert hear(silent_far).len() == 0u64
+        leave(silent_far)
+        leave(asking_far)
+        leave(other)
+        let _ = std.os.into_raw(move listener)
+        leave(door)
+    }
+}
+
+test "a request that comes in pieces is answered, and only so many wait" {
+    provide { std.sys.Host, std.os.Libc } {
+        let (door, other) = ends()
+        let listener: std.os.Fd = std.os.from_raw(door)
+        let waiting: Vec<Waiting> = []
+        let invite = Invitation {}
+        let asked: Vec<(u64, str)> = []
+        let key: [u8; 32] = [7u8; 32]
+        let (slow, slow_far) = ends()
+        let_in(mut waiting, slow, std.sys.Clock.wall().ns)
+        assert send_raw(slow_far, "GET /x HT")
+        serve_round(listener, mut waiting, key[0..32], mut invite, mut asked)
+        assert waiting.len() == 1u64
+        assert send_raw(slow_far, "TP/1.1\r\n\r\n")
+        serve_round(listener, mut waiting, key[0..32], mut invite, mut asked)
+        assert waiting.is_empty()
+        assert (utf8(hear(slow_far).view_of()) ?? "").starts_with("HTTP/1.1 401 ")
+        leave(slow_far)
+        let far: Vec<i32> = []
+        for _ in 0u64..MOST_WAITING + 1u64 {
+            let (near, theirs) = ends()
+            let_in(mut waiting, near, std.sys.Clock.wall().ns)
+            far.push(theirs)
+        }
+        assert waiting.len() == MOST_WAITING
+        // The first made room for the last.
+        assert hear(far[0u64]).len() == 0u64
+        for line in far { leave(line) }
+        for w in waiting { leave(w.line) }
+        leave(other)
+        let _ = std.os.into_raw(move listener)
+        leave(door)
+    }
+}
+
+priv fn send_raw(line: i32, text: str) -> bool needs { std.sys.Net, std.os.Libc } {
+    let fd: std.os.Fd = std.os.from_raw(line)
+    let said = try std.sys.Net.send(fd, std.bytes.of_str(text))
+    let _ = std.os.into_raw(move fd)
+    said is .Ok(_)
+}
