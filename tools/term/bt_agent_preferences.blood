@@ -4,19 +4,41 @@ priv fn bt_pref_toggle(mut v: ui.View<BtMsg>, pal: ChPalette, key: str, label: s
     ch_settings_toggle(mut v, key, pal, label, on, .SetPreference(key.clone(), if on { "false" } else { "true" }, false))
 }
 
+/// One rounded outline around every choice, 1-point rules between them and a
+/// fill behind the chosen one. Each choice is its label and 24 points wide.
+/// `quoted` is set when the value is text in the config file.
+priv fn bt_segments(mut v: ui.View<BtMsg>, pal: ChPalette, key: str, title: str, current: str, options: Vec<(str, str)>, quoted: bool) {
+    let edge = ch_sheet_edge(pal)
+    let widths: Vec<f32> = []
+    let total = 0.0f32
+    for (_, label) in options {
+        let width = v.measure_text(label, bt_omp_font(13.0, ui.FACE_MEDIUM)) + 24.0
+        widths.push(width)
+        total += width
+    }
+    v.stack("segments", ui.Box { w: .Fixed { pt: total }, h: .Fixed { pt: 28.0 }, style: v.style(ui.Style { radius: 6.0, clip_children: true }) }) { mut v =>
+        v.row("choices", ui.Box.fill()) { mut v =>
+            for i in 0u64..options.len() {
+                let (value, label) = options[i]
+                let selected = value == current
+                let rule: f32 = if i == 0 { 0.0 } else { 1.0 }
+                if i > 0 { v.rect("rule_$value", ui.Box { w: .Fixed { pt: rule }, h: .Fill, style: v.style(ui.Style { bg: .Some(edge) }) }) }
+                v.button_box(value, label, .Fixed { pt: widths[i] - rule }, .Fill, ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle }, .Some(0.0)), .SetPreference(key.clone(), value.clone(), quoted))
+                v.describe(ch_selection(selected), "$title · $label")
+            }
+        }
+        v.rect("rim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { radius: 6.0, border: .Some(edge), border_w: 1.0 }) })
+        v.decorative()
+    }
+}
+
 /// Both alternatives stay visible, and each writes its own explicit value.
 priv fn bt_pref_pair(mut v: ui.View<BtMsg>, pal: ChPalette, key: str, title: str, current: str,
     left: str, left_value: str, right: str, right_value: str, quoted: bool) {
     let folder = key == "new_tabs_in_home"
     v.row(key, if folder { bt_general_row(55.0) } else { ch_row_box() }) { mut v =>
         ch_row_labels(mut v, pal, title, if folder { "Splits start in the directory of the block they split." } else { "" })
-        for (label, value) in [(left.clone(), left_value.clone()), (right.clone(), right_value.clone())] {
-            let selected = current == value
-            let style = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
-            let width: f32 = if label.len() > 9u64 { 130.0 } else { 65.0 }
-            v.button_box(value, label, .Fixed { pt: width }, .Fixed { pt: 28.0 }, style, .SetPreference(key.clone(), value.clone(), quoted))
-            v.describe(ch_selection(selected), "$title · $label")
-        }
+        bt_segments(mut v, pal, key, title, current, [(left_value.clone(), left.clone()), (right_value.clone(), right.clone())], quoted)
     }
 }
 
@@ -158,15 +180,18 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
             v.row("language", bt_general_row(56.0)) { mut v =>
                 ch_row_labels(mut v, pal, "Language", "The language Ternfusion uses for its interface.")
                 let system = m.cfg.language == "system"
-                let label = if system { "System default (English)  ﹀" } else { "English  ﹀" }
-                let st = ch_segment_style(mut v, pal, .Selected)
-                v.button_box("choice", label, .Fixed { pt: 180.0 }, .Fixed { pt: 28.0 }, st, .SetPreference("language", if system { "en" } else { "system" }, true))
-                v.describe(0u8, "Language · $label")
+                let label = if system { "System default (English)" } else { "English" }
+                let st = v.style(ui.Style { radius: 6.0, bg: .Some(ch_or(pal, 0x24272D, 0xDEDEDE, ch_fill(pal, 0.06, 0.06))), hover_bg: .Some(ch_hover(pal)) })
+                v.row("choice", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: st, pad: ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { mut v =>
+                    v.on_click(.SetPreference("language", if system { "en" } else { "system" }, true))
+                    v.describe(0u8, "Language · $label")
+                    v.text("value", label, ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_REGULAR))
+                    ch_symbol(mut v, "chevron.down", 13.0, 10.0, ch_muted(pal))
+                }
             }
         }
     }
     v.col("general", ui.Box.col(10.0)) { mut v =>
-        v.spacer("group_gap", .Fill, .Fixed { pt: 0.0 })
         ch_section_label(mut v, pal, "Tabs and splits")
         v.col("rows", ch_group_box(mut v, pal)) { mut v =>
             let shell = if m.login_shell.is_empty() { "Login shell" } else { m.login_shell.clone() }
@@ -179,14 +204,9 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
             }
             v.row("new_pane_program", bt_general_row(55.0)) { mut v =>
                 if m.win_w >= 820.0 { ch_row_labels(mut v, pal, "New tabs and splits open", if m.platform is ui.terminal.HostPlatform.MacOs && bt_preset_of(m.cfg) == "tern" && m.cfg.keys.is_empty() { "What ⌘T and ⌘D start." } else { "What new tabs and splits start." }) }
-                for (name, title) in [("shell", "Shell"), ("agent", "Agent"), ("ask", "Ask every time")] {
-                    if name == "ask" && !(m.platform is ui.terminal.HostPlatform.MacOs) { continue }
-                    let selected = m.cfg.new_pane_program == name || (name == "shell" && m.cfg.new_pane_program == "profile")
-                    let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
-                    let width: f32 = if name == "ask" { 110.0 } else { 62.0 }
-                    v.button_box(name, title, .Fixed { pt: width }, .Fixed { pt: 28.0 }, st, .SetPreference("new_pane_program", name.clone(), true))
-                    v.describe(ch_selection(selected), "New tabs and splits open · $title")
-                }
+                let choices: Vec<(str, str)> = [("shell", "Shell"), ("agent", "Agent")]
+                if m.platform is ui.terminal.HostPlatform.MacOs { choices.push(("ask", "Ask every time")) }
+                bt_segments(mut v, pal, "new_pane_program", "New tabs and splits open", if m.cfg.new_pane_program == "profile" { "shell" } else { m.cfg.new_pane_program.clone() }, choices, true)
             }
             ch_inset_divider(mut v, "before_block_placement", pal)
             if m.win_w < 820.0 {
@@ -194,13 +214,7 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
             }
             v.row("block_placement", bt_general_row(55.0)) { mut v =>
                 if m.win_w >= 820.0 { ch_row_labels(mut v, pal, "Place new blocks", "Where blocks opened beside the focused one go.") }
-                for (name, title) in [("fit", "Where they fit"), ("right", "Right"), ("below", "Below")] {
-                    let selected = m.cfg.block_placement == name
-                    let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
-                    let width: f32 = if name == "fit" { 112.0 } else { 64.0 }
-                    v.button_box(name, title, .Fixed { pt: width }, .Fixed { pt: 28.0 }, st, .SetPreference("block_placement", name.clone(), true))
-                    v.describe(ch_selection(selected), "Place new blocks · $title")
-                }
+                bt_segments(mut v, pal, "block_placement", "Place new blocks", m.cfg.block_placement, [("fit", "Where they fit"), ("right", "Right"), ("below", "Below")], true)
             }
             ch_inset_divider(mut v, "before_relayout", pal)
             v.row("relayout_on_close", bt_general_row(71.0)) { mut v =>
@@ -208,12 +222,16 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
                 let n = m.cfg.relayout_on_close
                 let previous = if n <= 3u64 { 0u64 } else { n - 1u64 }
                 let next = if n == 0u64 { 3u64 } else { std.num.min(9u64, n + 1u64) }
-                let st = ch_segment_style(mut v, pal, .Idle)
-                v.button_box("less", "−", .Fixed { pt: 32.0 }, .Fixed { pt: 28.0 }, st, .SetPreference("relayout_on_close", "$previous", false))
-                v.describe(0u8, "Decrease relayout threshold")
-                v.text_box("limit", if n == 0u64 { "Never" } else { "$n" }, .Fixed { pt: 80.0 }, .Hug, v.style(ui.Style { color: .Some(ch_ink(pal)), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center) }))
-                v.button_box("more", "+", .Fixed { pt: 32.0 }, .Fixed { pt: 28.0 }, st, .SetPreference("relayout_on_close", "$next", false))
-                v.describe(0u8, "Increase relayout threshold")
+                v.row("stepper", ui.Box { w: .Fixed { pt: 152.0 }, h: .Fixed { pt: 28.0 }, align: .Center, style: v.style(ui.Style { radius: 6.0, border: .Some(ch_sheet_edge(pal)), border_w: 1.0 }) }) { mut v =>
+                    let st = ch_segment_style(mut v, pal, .Idle, .Some(0.0))
+                    v.button_box("less", "−", .Fixed { pt: 30.0 }, .Fill, st, .SetPreference("relayout_on_close", "$previous", false))
+                    v.describe(0u8, "Decrease relayout threshold")
+                    v.row("limit", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.text("value", if n == 0u64 { "Never" } else { "$n" }, ch_text_style(mut v, ch_ink(pal), 12.0, ui.FACE_REGULAR))
+                    }
+                    v.button_box("more", "+", .Fixed { pt: 30.0 }, .Fill, st, .SetPreference("relayout_on_close", "$next", false))
+                    v.describe(0u8, "Increase relayout threshold")
+                }
             }
             ch_inset_divider(mut v, "before_new_tabs_in_home", pal)
             bt_pref_pair(mut v, pal, "new_tabs_in_home", "New tabs start in", if m.cfg.new_tabs_in_home { "true" } else { "false" },
@@ -224,15 +242,9 @@ priv fn bt_settings_general(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>
             if m.win_w < 820.0 {
                 v.row("tab_edge_label", ch_row_box()) { mut v => ch_row_labels(mut v, pal, "At the edge of a tab", "Where focus goes at the last block.") }
             }
-            v.row("tab_edge", ch_row_box()) { mut v =>
+            v.row("tab_edge", bt_general_row(55.0)) { mut v =>
                 if m.win_w >= 820.0 { ch_row_labels(mut v, pal, "At the edge of a tab", "Where focus goes at the last block.") }
-                for (name, title) in [("stay", "Stay"), ("next", "Next tab"), ("wrap", "Wrap around")] {
-                    let selected = m.cfg.tab_edge == name
-                    let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
-                    let width: f32 = if name == "wrap" { 108.0 } else { 74.0 }
-                    v.button_box(name, title, .Fixed { pt: width }, .Fixed { pt: 28.0 }, st, .SetPreference("tab_edge", name.clone(), true))
-                    v.describe(ch_selection(selected), "At the edge of a tab · $title")
-                }
+                bt_segments(mut v, pal, "tab_edge", "At the edge of a tab", m.cfg.tab_edge, [("stay", "Stay"), ("next", "Next tab"), ("wrap", "Wrap around")], true)
             }
             ch_inset_divider(mut v, "before_focus_follows_mouse", pal)
             bt_pref_toggle(mut v, pal, "focus_follows_mouse", "Focus follows mouse", m.cfg.focus_follows_mouse)
@@ -341,13 +353,7 @@ priv fn bt_settings_agents(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>)
             }
             v.row("placement", ch_row_box()) { mut v =>
                 ch_row_labels(mut v, pal, "Agent opens", "")
-                for name in ["split", "replace", "tab"] {
-                    let title = if name == "tab" { "New tab" } else if name == "replace" { "Replace" } else { "Split" }
-                    let selected = name == m.cfg.agent_opens
-                    let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
-                    v.button_box(name, title, .Fixed { pt: 72.0 }, .Fixed { pt: 28.0 }, st, .SetPreference("agent_opens", name.clone(), true))
-                    v.describe(ch_selection(selected), "Agent opens · $title")
-                }
+                bt_segments(mut v, pal, "agent_opens", "Agent opens", m.cfg.agent_opens, [("split", "Split"), ("replace", "Replace"), ("tab", "New tab")], true)
             }
             v.text_box("placement_help", "Replace parks the only idle shell in a tab. Otherwise it splits.", .Fill, .Hug, ch_text_style(mut v, ch_quiet(pal), 11.5, ui.FACE_REGULAR))
         }
@@ -357,13 +363,7 @@ priv fn bt_settings_agents(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>)
         v.col("rows", ch_group_box(mut v, pal)) { mut v =>
             v.row("style", ch_row_box()) { mut v =>
                 ch_row_labels(mut v, pal, "Chat style", "")
-                for title in ["Reader", "Spine", "Console"] {
-                    let name = std.text.lower(title)
-                    let selected = name == m.cfg.chat_style
-                    let st = ch_segment_style(mut v, pal, if selected { .Selected } else { .Idle })
-                    v.button_box(name, title, .Fixed { pt: 67.0 }, .Fixed { pt: 28.0 }, st, .SetPreference("chat_style", name.clone(), true))
-                    v.describe(ch_selection(selected), title)
-                }
+                bt_segments(mut v, pal, "chat_style", "Chat style", m.cfg.chat_style, [("reader", "Reader"), ("spine", "Spine"), ("console", "Console")], true)
             }
             bt_pref_toggle(mut v, pal, "fold_work", "Fold work", m.cfg.fold_work)
             bt_pref_toggle(mut v, pal, "fold_finished_work", "Fold finished work", m.cfg.fold_finished_work)
@@ -401,14 +401,14 @@ priv fn bt_settings_agents(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>)
 }
 
 priv fn bt_general_row(height: f32) -> ui.Box {
-    ui.Box { min_h: height, pad: ui.Insets.xy(14.0, 6.0), align: .Center, gap: 4.0 }
+    ui.Box { min_h: height, pad: ui.Insets.xy(14.0, 6.0), align: .Center, gap: 16.0 }
 }
 
 priv fn bt_general_field(mut v: ui.View<BtMsg>, pal: ChPalette, m: BtWinModel, key: str, title: str, hint: str, value: str, placeholder: str, height: f32) {
     if m.win_w < 900.0 && m.win_w >= 340.0 && m.settings_edit != key {
-        v.col(key, ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+        v.col(key, ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 12.0 } }) { mut v =>
             ch_row_labels(mut v, pal, title, hint)
-            let style = v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xE0E0E0, ch_panel(pal))), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0), color: .Some(ch_quiet(pal)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            let style = v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xE0E0E0, ch_panel(pal))), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0), border: .Some(ch_sheet_edge(pal)), border_w: 1.0, color: .Some(ch_quiet(pal)), text_trim: .Cap, font: bt_omp_font(13.0, ui.FACE_REGULAR) })
             v.button_box("path", if value.is_empty() { placeholder.clone() } else { ch_sanitize_long_middle(value, 20) }, .Fixed { pt: 170.0 }, .Fixed { pt: 28.0 }, style, .SettingsEdit(key.clone()))
             v.describe(0u8, "Edit $title")
         }
@@ -421,11 +421,12 @@ priv fn bt_general_field(mut v: ui.View<BtMsg>, pal: ChPalette, m: BtWinModel, k
     v.row(key, bt_general_row(height)) { mut v =>
         ch_row_labels(mut v, pal, title, hint)
         let ink = if value.is_empty() { ch_muted(pal) } else { ch_ink(pal) }
-        v.row("field", ui.Box { w: .Fixed { pt: if key == "shell" { 260.0 } else { 300.0 } }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xFFFFFF, ch_panel(pal))), radius: 6.0, border: .Some(ch_line(pal, 0.08)), border_w: 1.0 }) }) { mut v =>
+        let folder = key == "start_folder"
+        v.row("field", ui.Box { w: .Fixed { pt: if folder { 300.0 } else { 260.0 } }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(if folder { 9.0 } else { 10.0 }, 0.0), style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xFFFFFF, ch_panel(pal))), radius: 6.0, border: .Some(ch_sheet_edge(pal)), border_w: 1.0 }) }) { mut v =>
             v.on_click(.SettingsEdit(key.clone()))
             v.describe(0u8, "Edit $title")
-            if key == "start_folder" { ch_symbol(mut v, "folder", 12.0, 12.0, ink) }
-            v.text_box("path", if value.is_empty() { placeholder.clone() } else { ch_sanitize_long_middle(value, 32) }, .Fill, .Hug, ch_text_style(mut v, ink, 12.0, ui.FACE_REGULAR))
+            if folder { ch_symbol(mut v, "folder", 13.0, 11.5, ch_muted(pal)) }
+            v.text_box("path", if value.is_empty() { placeholder.clone() } else { ch_sanitize_long_middle(value, 32) }, .Fill, .Hug, ch_text_style(mut v, ink, 13.0, ui.FACE_REGULAR))
         }
     }
 }

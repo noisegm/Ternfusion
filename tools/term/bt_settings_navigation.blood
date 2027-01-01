@@ -144,20 +144,20 @@ priv fn bt_settings_input(mut m: BtWinModel, ev: ui.engine.HostEvent, ime: str) 
 
 priv fn bt_settings_search_box(m: BtWinModel, pal: ChPalette, compact: bool, mut v: ui.View<BtMsg>) {
     let active = m.settings_search
-    let ink = ch_quiet(pal)
+    let ink = ch_muted(pal)
     v.row("search", ui.Box {
-        h: .Fixed { pt: 28.0 }, align: .Center, gap: 5.0, pad: ui.Insets.xy(7.0, 0.0),
-        style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xE5E5E5, ch_line(pal, 0.05))), corners: .Squircle, radius: 8.0,
-            border: .Some(if active { ch_or(pal, 0x007DB0, 0x157573, ch_role(pal, .Accent)) } else { ch_line(pal, 0.12) }), border_w: 1.0 }),
+        h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0 },
+        style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xE5E5E5, ch_line(pal, 0.05))), radius: 6.0,
+            border: .Some(if active { ch_or(pal, 0x007DB0, 0x157573, ch_role(pal, .Accent)) } else { ch_sheet_edge(pal) }), border_w: 1.0 }),
     }) { mut v =>
         v.row("input", ui.Box { h: .Fill, align: .Center, gap: 6.0 }) { mut v =>
             v.on_click(.SettingsSearch(false))
             v.describe(0u8, "Search settings")
-            ch_symbol(mut v, "magnifyingglass", 16.0, 12.0, ink)
+            ch_symbol(mut v, "magnifyingglass", 14.0, 12.5, ink)
             if !compact {
                 let shown = if m.settings_query.is_empty() { "Search settings" } else { ch_sanitize_long_middle(m.settings_query, 15) }
                 let caret = if active && !m.settings_query.is_empty() { "▏" } else { "" }
-                v.text("value", "$shown$caret", ch_text_style(mut v, ink, 12.0, ui.FACE_REGULAR))
+                v.text("value", "$shown$caret", ch_text_style(mut v, ink, 13.0, ui.FACE_REGULAR))
             }
         }
         if !compact && !m.settings_query.is_empty() {

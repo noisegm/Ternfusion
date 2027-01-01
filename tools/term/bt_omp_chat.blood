@@ -133,6 +133,7 @@ priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<B
         } else {
             let choices = folds ?? BtOmpFolds {}
             choices.mcp_files = style == "reader" && chat.editor.dock
+            if style == "reader" { choices.reply_width = bt_omp_chat_width(w, style) }
             bt_event_rows(mut chat.rows, chat.editor.events, cols, choices)
         }
         let image_room = std.f32.max(20.0, chat.box.top - 60.0 - bt_thread_call_space(chat))
@@ -223,8 +224,11 @@ priv fn bt_thread_call_space(chat: BtOmpChat) -> f32 {
 /// first visible row instead so new tokens below it cannot move the page.
 priv fn bt_omp_page(mut chat: BtOmpChat, scroll: Option<u64>) {
     chat.thread_top = 0.0
-    let available = chat.box.top - 58.0 - bt_thread_call_space(chat)
-    let room = available
+    let call = bt_thread_call_space(chat)
+    let available = chat.box.top - 58.0 - call
+    // The tail may rise to the edge of the pane, so the line that Reader
+    // leaves under the tab bar is not dropped for want of a few points.
+    let room = available + if call > 0.0 { 0.0 } else { 10.0 }
     chat.end = chat.rows.len()
     chat.start = chat.end
     while chat.start > 0 {
@@ -351,8 +355,8 @@ priv fn bt_omp_chat_row(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, at
         if user {
             let face = pal.look.skin.user
             let ink = bt_ink_or(face.ink, ch_role(pal, .T1))
-            let bubble = v.style(bt_face_style(face, ui.Style { bg: .Some(ch_fill(pal, 0.11, 0.10)), radii: .Some(ui.CornerRadii { tl: 20.0, tr: 20.0, bl: 20.0, br: 6.0 }), clip_children: true }))
-            let shape: [f32; 4] = [20.0f32, 20.0f32, 6.0f32, 20.0f32]
+            let bubble = v.style(bt_face_style(face, ui.Style { bg: .Some(ch_fill(pal, 0.11, 0.10)), radii: .Some(ui.CornerRadii { tl: 18.0, tr: 18.0, bl: 18.0, br: 6.0 }), clip_children: true }))
+            let shape: [f32; 4] = [18.0f32, 18.0f32, 6.0f32, 18.0f32]
             let tall = row.height - 18.0
             let wide = 0.0f32
             if face.painted {
@@ -391,7 +395,7 @@ priv fn bt_thread_origin(chat: BtOmpChat) -> (bool, f32) {
     // edge, spend that remainder above the first complete row. Hit tests
     // share this origin. An explicit scroll remains aligned to its anchor.
     if chat.editor.dock && chat.start > 0 && chat.start == chat.tail && chat.end == chat.rows.len() {
-        return (false, std.f32.max(14.0, room + 4.0))
+        return (false, std.f32.max(4.0, room + 4.0))
     }
     let logo = room >= 90.0 && !chat.rows.is_empty() && chat.start == 0 && chat.rows[0].role is .User
     // Completing the first tool inserts a work heading. Spend that height
@@ -400,7 +404,7 @@ priv fn bt_thread_origin(chat: BtOmpChat) -> (bool, f32) {
     if logo && chat.rows.len() > 1 && chat.rows[1].event is .Some(group) && group.kind == "work" {
         margin -= chat.rows[1].height * 0.5
     }
-    let space = if logo { std.f32.min(margin, (room - 56.0) * 0.5) } else { 14.0 }
+    let space = if logo { std.f32.min(margin, (room - 56.0) * 0.5) } else { std.f32.clamp(room + 4.0, 4.0, 14.0) }
     (logo, space)
 }
 

@@ -2,7 +2,7 @@ namespace bterm
 
 test "omp measured links and file chips own their exact horizontal bounds" {
     let rows: Vec<BtOmpRow> = []
-    bt_md_line(mut rows, "Visit [docs](https://example.org) or `src/a.blood`.", "done", 100u64)
+    bt_md_line(mut rows, "Visit [docs](https://example.org) or `src/a.blood`.", "done", 850.0)
     assert rows.len() == 1
     let widths: Vec<f32> = [31.5, 22.5, 20.0, 68.0, 4.0]
     assert bt_md_target(rows[0], 31.0, false, widths) is .None
@@ -19,12 +19,13 @@ test "omp Reader headings scale independently of code and respect their wrap wid
     assert bt_md_size("heading", "##") > heading && bt_md_size("heading", "####") < heading
     let body = bt_md_size("reply", "")
     assert body > 13.8 && body < 13.9
-    assert bt_md_run_size(heading, ui.FACE_MONO) == 13.0
+    let code = bt_md_run_size(heading, ui.FACE_MONO)
+    assert code > 12.4 && code < 12.6 && bt_md_run_size(body, ui.FACE_MONO) < 13.0
     let rows: Vec<BtOmpRow> = []
-    bt_md_line(mut rows, "### Verification after last edit", "done", 32u64)
-    assert rows.len() == 1 && rows[0].height == 38.0
+    bt_md_line(mut rows, "### Verification after last edit", "done", 272.0)
+    assert rows.len() == 1 && (rows[0].height - 20.25).abs() < 0.01
     rows.clear()
-    bt_md_line(mut rows, "### Verification after last edit", "done", 18u64)
+    bt_md_line(mut rows, "### Verification after last edit", "done", 153.0)
     assert rows.len() > 1 && rows[1].gutter == "###"
 }
 

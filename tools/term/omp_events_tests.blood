@@ -73,11 +73,12 @@ test "streamed replies keep indentation in open fences and cannot impersonate to
         BtOmpEvent { kind: "user", text: "explain" },
         BtOmpEvent { kind: "reply", text: "● read\n~~~js\n    你好abc", state: "running" },
     ]
-    bt_event_rows(mut rows, events, 8u64, BtOmpFolds {})
-    assert rows.len() == 5 && rows[0].role is .User
-    assert rows[1].event is .Some(reply) && reply.kind == "reply"
-    assert rows[2].text == "js" && rows[3].text == "    你好" && rows[4].text == "abc"
-    assert rows[4].event is .Some(code) && code.kind == "code" && code.state == "running"
+    // Eleven columns leave eight for code inside the block's insets.
+    bt_event_rows(mut rows, events, 11u64, BtOmpFolds {})
+    assert rows.len() == 6 && rows[0].role is .User
+    assert rows[1].event is .Some(reply) && reply.kind == "reply" && rows[2].role is .Gap
+    assert rows[3].text == "js" && rows[4].text == "    你好" && rows[5].text == "abc"
+    assert rows[5].event is .Some(code) && code.kind == "code" && code.state == "running"
 }
 
 test "thought blocks and failures remain distinct from prose" {
@@ -126,8 +127,8 @@ test "a nested code sample does not close the outer streamed fence" {
         BtOmpEvent { kind: "reply", text: "## Example\n~~~~md\n~~~\n- code\n~~~~\n- prose", state: "running" },
     ]
     bt_event_rows(mut rows, events, 64u64, BtOmpFolds {})
-    assert rows.len() == 5 && rows[0].text == "Example" && rows[1].text == "md"
-    assert rows[2].text == "~~~" && rows[3].text == "- code" && rows[4].text == "prose" && rows[4].gutter == "•"
+    assert rows.len() == 7 && rows[0].text == "Example" && rows[1].role is .Gap && rows[2].text == "md"
+    assert rows[3].text == "~~~" && rows[4].text == "- code" && rows[5].role is .Gap && rows[6].text == "prose" && rows[6].gutter == "•"
 }
 
 test "file links only open project paths in tool headers" {

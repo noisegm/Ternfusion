@@ -13,17 +13,26 @@ priv fn bt_code_finish(mut rows: Vec<BtOmpRow>, header: u64, raw: Vec<str>) {
     if raw.is_empty() { return }
     rows[header].event = .Some(BtOmpEvent { kind: "language", text: std.text.join(raw, "\n") })
     let last = rows.len() - 1
-    rows[header + 1].first = true
-    rows[header + 1].height += 10.0
+    let start = header + 1
+    for i in start..rows.len() { rows[i].height = BT_CODE_LINE }
+    rows[start].first = true
+    rows[start].height += BT_CODE_PAD
     rows[last].last = true
-    rows[last].height += 10.0
+    rows[last].height += BT_CODE_PAD
 }
 
-const BT_COPY_WIDTH: f32 = 62.0
+// Reader sets code at 13 points on a 1.65 line under a 32-point header.
+priv const BT_CODE_HEAD: f32 = 32.0
+priv const BT_CODE_LINE: f32 = 21.45
+priv const BT_CODE_PAD: f32 = 12.0
+priv const BT_CODE_INSET: f32 = 14.0
+priv const BT_CODE_RADIUS: f32 = 12.0
+const BT_COPY_WIDTH: f32 = 22.0
+priv const BT_COPY_EDGE: f32 = 5.0
 
 priv fn bt_code_at(chat: BtOmpChat, x: f32, y: f32, w: f32) -> Option<str> {
     let right = (w + bt_omp_chat_width(w, chat.style)) * 0.5
-    if x < right - BT_COPY_WIDTH || x >= right || y >= chat.box.top - 40.0 { return .None }
+    if x < right - BT_COPY_WIDTH - BT_COPY_EDGE || x >= right || y >= chat.box.top - 40.0 { return .None }
     if chat.box.count > 0 && y >= chat.box.top - chat.box.count.to_f32() * 32.0 - 18.0 { return .None }
     let (logo, space) = bt_thread_origin(chat)
     let top = if logo { 56.0 + 2.0 * space } else { space }
@@ -39,25 +48,121 @@ priv fn bt_code_at(chat: BtOmpChat, x: f32, y: f32, w: f32) -> Option<str> {
     .None
 }
 
+priv fn bt_code_edge(pal: ChPalette) -> ui.Color { ch_fill(pal, 0.09, 0.14) }
+
+/// Rows share one rim. Each draws its own stretch of the two sides, and the
+/// last one turns them into the rounded foot.
+priv fn bt_code_rim(mut v: ui.View<BtMsg>, pal: ChPalette, last: bool) {
+    let edge = bt_code_edge(pal)
+    let side = v.style(ui.Style { bg: .Some(edge) })
+    v.col("rim", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("sides", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.rect("left", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: side })
+            v.spacer("code", .Fill, .Fill)
+            v.rect("right", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: side })
+        }
+        if last {
+            let r = BT_CODE_RADIUS
+            let pen = bt_mark_pen(edge, 1.0)
+            v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: r }, align: .End }) { mut v =>
+                v.canvas("left", ui.Size { w: r, h: r }, |mut c, _| {
+                    ui.canvas.Ctx.arc(mut c, bt_mark_pt(r, 0.0), r - 0.5, 1.5707963, 3.1415927, pen)
+                })
+                v.rect("floor", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: side })
+                v.canvas("right", ui.Size { w: r, h: r }, |mut c, _| {
+                    ui.canvas.Ctx.arc(mut c, bt_mark_pt(0.0, 0.0), r - 0.5, 0.0, 1.5707963, pen)
+                })
+            }
+        }
+    }
+}
+
+/// Reader paints a command and its plain arguments alike and keeps option
+/// names, quoted strings and comments apart from them.
+priv fn bt_code_command(mut v: ui.View<BtMsg>, pal: ChPalette, text: str) {
+    let punct = ch_role(pal, .T3)
+    let i = 0u64
+    let option = false
+    while i < text.len() {
+        let start = i
+        let b = text.byte(i)
+        let fresh = i == 0 || text.byte(i - 1) == ' '
+        let ink = bt_ink_or(pal.look.skin.block, ch_role(pal, if option { .T1 } else { .SyntaxFunction }))
+        if b == '#' && fresh {
+            i += 1
+            ink = punct
+        } else if start > 0 && text.byte(start - 1) == '#' && (start == 1 || text.byte(start - 2) == ' ') {
+            i = text.len()
+            ink = ch_role(pal, .SyntaxComment)
+        } else if b == '-' && fresh {
+            while i < text.len() && text.byte(i) == '-' { i += 1 }
+            option = true
+            ink = punct
+        } else if b == '\'' || b == '"' {
+            i += 1
+            while i < text.len() && text.byte(i) != b { i += if text.byte(i) == '\\' { 2u64 } else { 1u64 } }
+            i = std.num.min(i + 1, text.len())
+            ink = ch_role(pal, .SyntaxString)
+        } else if b < 128u8 && "|&;<>()=".contains(text[i..i + 1]) {
+            i += 1
+            option = false
+            ink = punct
+        } else {
+            while i < text.len() {
+                let c = text.byte(i)
+                if c == '\'' || c == '"' || c < 128u8 && "|&;<>()=".contains(text[i..i + 1]) { break }
+                i += 1
+                if c != ' ' { continue }
+                while i < text.len() && text.byte(i) == ' ' { i += 1 }
+                if option || i < text.len() && (text.byte(i) == '-' || text.byte(i) == '#') {
+                    option = false
+                    break
+                }
+            }
+        }
+        v.text("part$start", text[start..i].clone(), bt_omp_text(mut v, ink, 13.0, ui.FACE_MONO))
+    }
+}
+
+priv fn bt_code_row(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, detail: BtOmpEvent, at: u64, caret: bool) {
+    let style = v.style(ui.Style { clip_children: true,
+        radii: if row.last { .Some(ui.CornerRadii { bl: BT_CODE_RADIUS, br: BT_CODE_RADIUS }) } else { .None },
+        bg: .Some(bt_ground_or(pal.look.skin.block_bg, ch_role(pal, .Bg4))),
+    })
+    v.stack("code$at", ui.Box { style, w: .Fill, h: .Fixed { pt: row.height } }) { mut v =>
+        v.row("source", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets {
+            left: BT_CODE_INSET, top: if row.first { BT_CODE_PAD } else { 0.0 }, right: BT_CODE_INSET, bottom: if row.last { BT_CODE_PAD } else { 0.0 },
+        } }) { mut v =>
+            if detail.state == "error" || !bt_code_shell(detail.title) {
+                bt_eval_line(mut v, pal, row.text, if detail.state == "error" { ch_role(pal, .Bad) } else { bt_ink_or(pal.look.skin.block, ch_ink(pal)) })
+            } else { bt_code_command(mut v, pal, row.text) }
+            if caret { bt_event_caret(mut v, pal) }
+        }
+        bt_code_rim(mut v, pal, row.last)
+    }
+}
+
 priv fn bt_code_header(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, detail: BtOmpEvent, at: u64) {
     let muted = ch_role(pal, .T3)
-    let style = v.style(ui.Style { clip_children: true, radii: .Some(ui.CornerRadii { tl: 10.0, tr: 10.0 }), bg: .Some(bt_ground_or(pal.look.skin.block_bg, ch_role(pal, .Bg4))) })
-    v.row_ix(at, ui.Box { w: .Fill, h: .Fixed { pt: row.height }, align: .Center, style, pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    let round = ui.CornerRadii { tl: BT_CODE_RADIUS, tr: BT_CODE_RADIUS }
+    // The rim's lower edge doubles as the rule under the header.
+    let style = v.style(ui.Style { radii: .Some(round), border: .Some(bt_code_edge(pal)), border_w: 1.0, bg: .Some(bt_ground_or(pal.look.skin.block_bg, ch_role(pal, .Bg4))) })
+    v.row_ix(at, ui.Box { w: .Fill, h: .Fixed { pt: row.height }, align: .Center, style, pad: ui.Insets { left: BT_CODE_INSET, top: 0.0, right: BT_COPY_EDGE, bottom: 0.0 } }) { mut v =>
         if bt_code_shell(row.text) {
             v.row("language", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
                 v.describe(ch_selection(false), row.text.clone())
-                ch_symbol(mut v, "terminal", 16.0, 12.0, ch_role(pal, .SyntaxString), false)
+                ch_symbol(mut v, "terminal", 14.0, 11.0, ui.Color.from_rgb(0x89E051, 1.0), false)
             }
         } else {
             v.text_box("language", row.text.clone(), .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR))
         }
         if !detail.text.is_empty() {
             let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ch_fill(pal, 0.19, 0.13)), transition: .Curve(ui.motion.LEAD.enter) })
-            v.row("copy", ui.Box { w: .Fixed { pt: BT_COPY_WIDTH }, h: .Fill, style: button, justify: .Center, align: .Center }) { mut v =>
+            v.row("copy", ui.Box { w: .Fixed { pt: BT_COPY_WIDTH }, h: .Fixed { pt: BT_COPY_WIDTH }, style: button, justify: .Center, align: .Center }) { mut v =>
                 bt_omp_button(mut v, .Content)
                 v.describe(ch_selection(false), "Copy code")
                 let ink = if v.hover_within(v.scope_id()) { ch_ink(pal) } else { muted }
-                ch_symbol(mut v, "doc.on.doc", 16.0, 12.0, ink, false)
+                ch_symbol(mut v, "doc.on.doc", 14.0, 11.5, ink, false)
             }
         }
     }

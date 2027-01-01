@@ -770,7 +770,9 @@ priv fn bt_omp_card_at(mut v: ui.View<BtMsg>, given: ChPalette, home: BtOmp, lay
     let muted = ch_role(pal, .T3)
     let empty = bt_omp_empty(home)
     let reveal = bt_home_reveal(home.intro_ms)
-    let shape: [f32; 4] = [24.0f32; 4]
+    // A fresh composer has the rounder corner, and settles as it docks.
+    let corner: f32 = if height == 88.0 { 22.0 } else { 26.0 }
+    let shape: [f32; 4] = [corner; 4]
     let tall = height + box.rise
     if skin.editor.painted {
         v.stack("halo", ui.Box { w: .Fill, h: .Fixed { pt: 0.0 } }) { mut v => bt_face_halo(mut v, skin.editor, 0.0f32, 0.0f32, box.width, tall, shape) }
@@ -778,7 +780,7 @@ priv fn bt_omp_card_at(mut v: ui.View<BtMsg>, given: ChPalette, home: BtOmp, lay
     let card = v.style(bt_face_style(skin.editor, ui.Style {
         bg: .Some(ch_or(pal, 0x20242E, 0xF7F7F7, ch_role(pal, .Bg4))),
         border: .Some(if home.focused { ch_fill(pal, 0.09, 0.22) } else { ch_fill(pal, 0.02, 0.15) }),
-        border_w: 0.65, radius: 24.0, transition: if home.intro_ms < BT_INTRO_END_MS { .Snap } else { .Curve(ui.motion.LEAD.enter) },
+        border_w: 0.65, radius: corner, transition: if home.intro_ms < BT_INTRO_END_MS { .Snap } else { .Curve(ui.motion.LEAD.enter) },
         shadow_blur: 11.0 + 15.0 * reveal.glow, shadow_alpha: 0.45, shadow_dy: 5.0, clip_children: true,
     }))
     let inset = ui.Insets { left: BT_CARD_LEFT, right: BT_CARD_RIGHT, top: 0.0, bottom: if height == 88.0 { 10.0 } else { 12.0 } }

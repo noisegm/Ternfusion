@@ -47,7 +47,7 @@ priv fn bt_event_duration(ms: u64) -> str {
 /// choices, matching omp's transcript-wide expansion.
 priv struct BtOmpFolds {
     thought_lines: u64 = 0u64, mcp_files: bool = false,
-    shell_pitch: f32 = 16.0, group_work: bool = true, fold_finished: bool = true, fold_thinking: bool = true,
+    shell_pitch: f32 = 16.0, reply_width: f32 = 0.0, group_work: bool = true, fold_finished: bool = true, fold_thinking: bool = true,
     disclosure: BtDisclosure = BtDisclosure {}, all: bool = false, choices: Vec<(str, bool)> = []
 }
 
@@ -106,7 +106,7 @@ priv fn bt_event_rows(mut rows: Vec<BtOmpRow>, events: Vec<BtOmpEvent>, cols: u6
         } else if event.kind == "tool" || event.kind == "thought" {
             bt_event_block(mut rows, event, cols, folds)
         } else if event.kind == "reply" {
-            bt_markdown_rows(mut rows, event, cols)
+            bt_markdown_rows(mut rows, event, cols, folds.reply_width)
         } else if event.kind == "status" && event.state == "done" && source >= 2 && events[source - 2].kind == "reply" && !events[source - 2].text.is_empty() {
             rows.push(BtOmpRow { role: .Event, text: bt_footer_summary(event), height: 30.0, event: .Some(BtOmpEvent { kind: "answer-footer" }) })
         } else {
@@ -169,22 +169,18 @@ priv fn bt_event_row(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, at: u
         bt_code_header(mut v, pal, row, detail, at)
         return
     }
-    let mono = bt_event_mono(kind)
-    let tint = if kind == "error" || detail.state == "error" { ch_role(pal, .Bad) }
-        else if kind == "code" && bt_code_shell(detail.title) { bt_ink_or(pal.look.skin.block, ch_role(pal, .SyntaxString)) }
-        else if kind == "code" { bt_ink_or(pal.look.skin.block, ch_ink(pal)) }
-        else { ch_ink(pal) }
-    let style = v.style(ui.Style { clip_children: true,
-        radii: if kind == "code" && row.last { .Some(ui.CornerRadii { bl: 10.0, br: 10.0 }) } else { .None },
-        bg: if kind == "code" { .Some(bt_ground_or(pal.look.skin.block_bg, ch_role(pal, .Bg4))) } else if mono { .Some(ch_role(pal, .Bg5)) } else { .None },
-    })
-    let inset = if mono { 12.0 } else { 0.0 }
-    v.row_ix(at, ui.Box { style, w: .Fill, h: .Fixed { pt: row.height }, pad: ui.Insets { left: inset, top: if row.first { 10.0 } else { 0.0 }, right: 0.0, bottom: if row.last { 10.0 } else { 0.0 } }, align: .Center }) { mut v =>
-        let face = if mono { ui.FACE_MONO } else if kind == "heading" { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
-        if kind == "code" { bt_eval_line(mut v, pal, row.text, tint) }
-        else { v.text("body", row.text.clone(), bt_omp_text(mut v, tint, if mono { 12.5 } else if kind == "heading" { 16.0 } else { 14.0 }, face)) }
-        if caret && detail.state == "running" {
-            v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: 15.0 }, style: v.style(ui.Style { bg: .Some(ch_role(pal, .Accent)) }) })
-        }
+    if kind == "code" {
+        bt_code_row(mut v, pal, row, detail, at, caret && detail.state == "running")
+        return
     }
+    let heading = kind == "heading"
+    let tint = if kind == "error" || detail.state == "error" { ch_role(pal, .Bad) } else { ch_ink(pal) }
+    v.row_ix(at, ui.Box { style: v.style(ui.Style { clip_children: true }), w: .Fill, h: .Fixed { pt: row.height }, align: .Center }) { mut v =>
+        v.text("body", row.text.clone(), bt_omp_text(mut v, tint, if heading { 16.0 } else { 14.0 }, if heading { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }))
+        if caret && detail.state == "running" { bt_event_caret(mut v, pal) }
+    }
+}
+
+priv fn bt_event_caret(mut v: ui.View<BtMsg>, pal: ChPalette) {
+    v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: 15.0 }, style: v.style(ui.Style { bg: .Some(ch_role(pal, .Accent)) }) })
 }
