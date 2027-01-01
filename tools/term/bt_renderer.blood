@@ -1,0 +1,220 @@
+namespace bterm
+
+priv fn bt_agent_tab(m: BtWinModel, tab: LyTab) -> bool {
+    let pi = bt_find_pane_idx(m.panes.view_of(), tab.focused) ?? return false
+    m.panes[pi].state.term.sink.has_session_surface() || m.panes[pi].state.term.sink.tsp_has_editor("omp.editor", "input")
+}
+
+/// A small geometric tab mark uses layout points at every backing scale.
+priv fn bt_render_tab_mark(mut v: ui.View<BtMsg>, pal: ChPalette) {
+    v.col("terminal_mark", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 10.0 } }) { mut v =>
+        v.decorative()
+        let ink = ch_or(pal, 0xA8AEFF, 0x6064A4, ch_accent(pal, 1.0))
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 1.0, 10.0, 2.0), fill: ink })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(3.0, 3.0, 2.0, 5.0), fill: ink })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(7.0, 3.0, 2.0, 6.0), fill: ink })
+    }
+}
+
+/// Both inline protocols paint through this composer. Session frames carry
+/// character offsets, while the live dock already tracks byte boundaries.
+priv fn bt_session_view(session: vt.SessionSurface, cwd: str) -> BtOmp {
+    let home = BtOmp {
+        version: session.version.clone(), tip: session.tip.clone(),
+        model: session.model.clone(), effort: session.effort.clone(), compact_effort: false,
+        cost: session.cost.clone(), context: session.total.clone(),
+        path: cwd.clone(), branch: session.branch.clone(),
+    }
+    if !session.hint.is_empty() { home.hint = session.hint.clone() }
+    if session.percent.ends_with("%") {
+        let pct = std.num.parse_u64(session.percent[0..session.percent.len() - 1]) ?? 101u64
+        if pct <= 100 { home.context_pct = .Some(pct) }
+    }
+    let text = session.text.clone()
+    let offset = 0u64
+    let units = 0u64
+    while offset < text.len() && units < session.cursor {
+        units += if text.byte(offset) >= 240u8 { 2u64 } else { 1u64 }
+        offset += 1
+        while offset < text.len() && text.byte(offset) & 192u8 == 128u8 { offset += 1 }
+    }
+    home.lines = std.text.split(text, "\n")
+    let left = std.text.split(text[0..offset].clone(), "\n")
+    if !left.is_empty() {
+        home.caret = left.len() - 1
+        home.before = left[home.caret].clone()
+    }
+    let right = std.text.splitn(text[offset..text.len()].clone(), "\n", 2u64)
+    if !right.is_empty() { home.after = right[0].clone() }
+    for msg in session.messages {
+        if !msg.text.is_empty() {
+            home.events.push(BtOmpEvent { kind: msg.kind.clone(), id: msg.id.clone(), text: msg.text.clone() })
+        }
+    }
+    for item in session.choices {
+        let selected = item.id == session.selected
+        if selected { home.selected = home.items.len() }
+        home.items.push(BtOmpItem { name: item.name.clone(), summary: item.detail.clone(), state: item.value.clone(), selected })
+    }
+    home
+}
+
+/// Sharing this projection between paint and wheel input keeps the scroll
+/// anchor attached to the same message across resizes and streamed deltas.
+priv fn bt_render_surface(m: BtWinModel, pi: u64, w: f32, h: f32) -> Option<BtOmpSurface> {
+    if bt_tmux_line_h(m, m.panes[pi].id, h) != 0.0 { return .None }
+    let session = m.panes[pi].state.term.sink.session_surface() ?? return bt_omp_surface(m, pi, w, h)
+    let home = bt_session_view(session, m.panes[pi].cwd)
+    if !m.cfg.context_line { home.context_pct = .None; home.context = "" }
+    home.focused = bt_pane_has_keys(m, m.panes[pi].id) && m.overlay is .None
+    home.caret_on = m.panes[pi].state.editor_caret()
+    if !home.events.is_empty() {
+        let chat = bt_omp_chat(m.panes[pi].state.term, "", w, h, .Some(bt_omp_folds_for(m, pi)), m.panes[pi].omp_scroll, m.cfg.chat_style, m.preferred_motion is .Reduced, .Some(home)) ?? return .None
+        return .Some(.Chat(chat))
+    }
+    let layout = bt_omp_layout(home, w, h) ?? return .None
+    bt_home_present(mut home, m, pi)
+    home.intro_ms = BT_INTRO_END_MS
+    .Some(.Home { home, layout })
+}
+
+/// Measure in the current font so the tip never pushes the input down.
+priv fn bt_tip_height(mut v: ui.View<BtMsg>, home: BtOmp, box: BtOmpLayout) -> f32 {
+    if home.tip.is_empty() || box.top < 145.0 { return 0.0 }
+    let width = v.measure_text(home.tip, bt_omp_font(13.0, ui.FACE_REGULAR))
+    if width > std.f32.min(box.width - 40.0, 536.0) { 40.0 } else { 20.0 }
+}
+
+priv fn bt_render_tip(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, height: f32, width: f32) {
+    let text = bt_omp_text(mut v, ch_role(pal, .T3), 13.0, ui.FACE_REGULAR)
+    v.row("tip", ui.Box { w: .Fill, h: .Fixed { pt: height }, justify: .Center, align: .Center, gap: 6.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        bt_omp_icon(mut v, "lightbulb", "✧", ui.Color.srgb(244u8, 170u8, 46u8, 1.0))
+        if height > 20.0 {
+            let limit = std.f32.min(536.0, width - 40.0)
+            let first = ""
+            let second = ""
+            for word in std.text.split(home.tip, " ") {
+                let line = if first.is_empty() { word.clone() } else { "$first $word" }
+                if second.is_empty() && v.measure_text(line, bt_omp_font(13.0, ui.FACE_REGULAR)) <= limit {
+                    first = line
+                } else {
+                    if !second.is_empty() { second.push(" ") }
+                    second.push(word)
+                }
+            }
+            v.col("lines", ui.Box { w: .Fixed { pt: limit }, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                v.text("first", first.clone(), text)
+                v.text("second", second.clone(), text)
+            }
+        } else { v.text("message", home.tip.clone(), text) }
+    }
+}
+
+priv const BT_MENU_X: f32 = 38.0
+priv const BT_MENU_RIGHT: f32 = 18.0
+
+priv fn bt_render_choice(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, name: str, ink: ui.Color) {
+    let plain = bt_omp_text(mut v, ink, 13.0, ui.FACE_MEDIUM)
+    if home.before.len() <= 1 || !home.before.starts_with("/") { v.text("name", name.clone(), plain); return }
+    let prefix = home.before[1..home.before.len()].clone()
+    if !name.starts_with(prefix) { v.text("name", name.clone(), plain); return }
+    let marked = v.style(ui.Style { bg: .Some(ch_or(pal, 0x1D4358, 0xBEE3FA, ch_tint(pal, .Accent, 0.32, 0.18))) })
+    v.row("name", ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
+        v.row("highlight", ui.Box { w: .Hug, h: .Fixed { pt: 16.0 }, align: .Center, style: marked }) { mut v =>
+            v.text("match", prefix.clone(), plain)
+        }
+        if name.len() > prefix.len() { v.text("rest", name[prefix.len()..name.len()].clone(), plain) }
+    }
+}
+
+priv fn bt_omp_menu(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, box: BtOmpLayout) {
+    let bg = ch_or(pal, 0x14171F, 0xF7F7F8, ch_panel(pal))
+    let sheet = v.style(ui.Style { fade_enter: true, fade_exit: true, transition: .Curve(ui.motion.SWIFT.enter), enter_dy: 6.0, bg: .Some(bg), radius: 16.0, shadow_blur: 12.0, shadow_dy: 4.0, shadow_alpha: 0.42, border: .Some(ch_or(pal, 0x10131B, 0xD0D0D0, ch_fill(pal, 0.22, 0.15))), border_w: 1.0, clip_children: true })
+    let ink = ch_ink(pal)
+    let muted = ch_role(pal, .T3)
+    v.col("menu", ui.Box { style: sheet, w: .Fixed { pt: box.width - BT_MENU_X - BT_MENU_RIGHT }, h: .Hug, pad: ui.Insets.all(6.0) }) { mut v =>
+        for i in box.start..box.start + box.count {
+            let item = home.items[i].clone()
+            let color = if i == home.selected { ch_or(pal, 0x383C45, 0xDEDEDE, ch_fill(pal, 0.14, 0.14)) } else { ui.Color.clear() }
+            let style = v.style(ui.Style { bg: .Some(color), transition: .Curve(ui.motion.LEAD.enter), hover_bg: .Some(ch_fill(pal, 0.16, 0.09)), radius: 10.0, clip_children: true })
+            v.row_ix(i, ui.Box { style, w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                let (symbol, glyph) = match item.name {
+                    "@" => ("doc.text", "▤"),
+                    "model" | "modelpreset" => ("sparkles", "✧"), "login" => ("key", "⚿"),
+                    "settings" => ("slider.horizontal.3", "☷"), "plan" => ("list.bullet", "≡"),
+                    "move" | "wt" => ("folder", "↪"),
+                    "memory" => ("brain", "◉"), "remove-dir" => ("folder", "▭"),
+                    "plan-review" => ("list.bullet", "≡"), "vibe" => ("waveform", "∿"),
+                    "goal" => ("pin", "⌖"), "resume" => ("clock.arrow.circlepath", "↺"),
+                    "git" => ("arrow.triangle.branch", "⑂"), "help" => ("questionmark.circle", "?"),
+                    _ => ("command", "/"),
+                }
+                bt_omp_icon(mut v, symbol, glyph, muted)
+                bt_omp_button(mut v, .Content)
+                v.describe(ch_selection(i == home.selected), if item.name == "@" { item.summary.clone() } else { item.name.clone() })
+                if item.name != "@" { bt_render_choice(mut v, pal, home, item.name, ink) }
+                v.text_box("summary", item.summary.clone(), .Fill, .Hug, bt_omp_text(mut v, if item.name == "@" { ink } else { muted }, 13.0, ui.FACE_REGULAR))
+                if box.width > 550.0 && !item.state.is_empty() { v.text("state", item.state.clone(), bt_omp_text(mut v, muted, 12.0, ui.FACE_REGULAR)) }
+            }
+        }
+    }
+}
+
+priv fn bt_draw_omp(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, box: BtOmpLayout, w: f32, h: f32) {
+    v.stack("omp_home", ui.Box { w: .Fill, h: .Fixed { pt: h }, style: v.style(bt_omp_backdrop(pal)) }) { mut v =>
+        bt_page_draw(mut v, pal, w, h)
+        let frame = bt_home_reveal(home.intro_ms)
+        // Reader fades the entire fresh scene together. Leave the terminal
+        // mask opaque and keep the editor mounted throughout the prelude.
+        let scene = v.style(ui.Style { transition: .Snap, opacity: frame.opacity })
+        if frame.opacity > 0.0 {
+            v.stack("effects", ui.Box { w: .Fill, h: .Fill, style: scene }) { mut v =>
+                bt_omp_sky(mut v, pal, w, box.top, home)
+                bt_home_horizon(mut v, pal, w, box.top + 70.0, frame)
+            }
+        }
+        let tip = bt_tip_height(mut v, home, box)
+        let gap = std.f32.max(0.0, std.f32.min(50.0 + tip, box.top - 56.0))
+        v.col("center", ui.Box { w: .Fill, h: .Fill, style: scene, pad: ui.Insets { left: box.left, right: box.left, top: std.f32.max(0.0, box.top - 56.0 - gap), bottom: 0.0 } }) { mut v =>
+            if box.top >= 56.0 { bt_home_lockup(mut v, pal, home, frame) } else { v.spacer("logo_space", .Fill, .Fixed { pt: box.top }) }
+            if tip > 0.0 && gap >= tip + 10.0 {
+                v.spacer("tip_gap", .Fill, .Fixed { pt: 10.0 })
+                bt_render_tip(mut v, pal, home, tip, box.width)
+                v.spacer("space", .Fill, .Fixed { pt: gap - tip - 10.0 })
+            } else { v.spacer("space", .Fill, .Fixed { pt: gap }) }
+            bt_omp_card(mut v, pal, home, box)
+            if home.model == "No model connected" && box.count == 0 {
+                v.spacer("warn_gap", .Fill, .Fixed { pt: std.f32.min(80.0, std.f32.max(0.0, (h - box.top - box.rise - 180.0) / 2.0)) })
+                v.row("warning", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(20.0, 0.0), align: .Center }) { mut v =>
+                    bt_omp_icon(mut v, "exclamationmark.triangle", "!", ui.Color.srgb(244u8, 170u8, 46u8, 1.0))
+                    v.text_box("hint", "No model selected. Use /login to connect an account or /model to choose a local model.", .Fill, .Hug, bt_omp_text(mut v, ch_fg(pal, 0.75), 13.0, ui.FACE_REGULAR))
+                }
+            }
+        }
+        v.stack("overlay", ui.Box { w: .Fill, h: .Fill, style: scene }) { mut v =>
+            bt_context_overlay(mut v, pal, home, box, w, h)
+            bt_beside_overlay(mut v, pal, home, box, bt_beside_home_box(home, box), w, h)
+        }
+        if box.count > 0 {
+            v.col("choices", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: box.left + BT_MENU_X, top: box.top + 42.0 + std.f32.max(0.0, box.rise - 40.0), right: 0.0, bottom: 0.0 } }) { mut v =>
+                bt_omp_menu(mut v, pal, home, box)
+            }
+        }
+    }
+}
+
+/// The palette covers the whole window. Settings leaves its toolbar undimmed.
+priv fn bt_scrim_layers(mut v: ui.View<BtMsg>, pal: ChPalette, bar: f32, cover_bar: bool) {
+    let top = if cover_bar { if pal.is_dark { ui.Color.srgb(6u8, 6u8, 6u8, 0.50) } else { shade(0.14) } } else { ui.Color.clear() }
+    let body = if pal.is_dark { ui.Color.srgb(6u8, 7u8, 6u8, 0.50) } else { shade(0.14) }
+    v.col("shade", ui.Box.fill()) { mut v =>
+        v.decorative()
+        v.rect("bar", ui.Box { w: .Fill, h: .Fixed { pt: bar }, style: v.style(ui.Style { bg: .Some(top) }) })
+        v.rect("body", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(body) }) })
+    }
+}
+
+priv fn bt_palette_rule(mut v: ui.View<BtMsg>, pal: ChPalette, key: str) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x1E2127, 0xE4E4E4, ch_line(pal, 0.10))) }) })
+    v.decorative()
+}

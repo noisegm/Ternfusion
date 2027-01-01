@@ -1,5 +1,12 @@
 namespace bterm
 
+priv fn bt_code_shell(language: str) -> bool {
+    match language {
+        "bash" | "sh" | "zsh" | "shell" | "fish" | "shellscript" => true,
+        _ => false,
+    }
+}
+
 /// Copy source lines before display wrapping and tab expansion. Only the
 /// header stores the source, including while a fence is still streaming.
 priv fn bt_code_finish(mut rows: Vec<BtOmpRow>, header: u64, raw: Vec<str>) {
@@ -34,16 +41,23 @@ priv fn bt_code_at(chat: BtOmpChat, x: f32, y: f32, w: f32) -> Option<str> {
 
 priv fn bt_code_header(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, detail: BtOmpEvent, at: u64) {
     let muted = ch_role(pal, .T3)
-    let style = v.style(ui.Style { clip_children: true, radii: .Some(ui.CornerRadii { tl: 10.0, tr: 10.0 }), bg: .Some(bt_ground_or(pal.look.skin.card_bg, ch_role(pal, .Bg5))) })
+    let style = v.style(ui.Style { clip_children: true, radii: .Some(ui.CornerRadii { tl: 10.0, tr: 10.0 }), bg: .Some(bt_ground_or(pal.look.skin.block_bg, ch_role(pal, .Bg4))) })
     v.row_ix(at, ui.Box { w: .Fill, h: .Fixed { pt: row.height }, align: .Center, style, pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.text_box("language", row.text.clone(), .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR))
+        if bt_code_shell(row.text) {
+            v.row("language", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                v.describe(ch_selection(false), row.text.clone())
+                ch_symbol(mut v, "terminal", 16.0, 12.0, ch_role(pal, .SyntaxString), false)
+            }
+        } else {
+            v.text_box("language", row.text.clone(), .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR))
+        }
         if !detail.text.is_empty() {
             let button = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ch_fill(pal, 0.19, 0.13)), transition: .Curve(ui.motion.LEAD.enter) })
             v.row("copy", ui.Box { w: .Fixed { pt: BT_COPY_WIDTH }, h: .Fill, style: button, justify: .Center, align: .Center }) { mut v =>
                 bt_omp_button(mut v, .Content)
                 v.describe(ch_selection(false), "Copy code")
                 let ink = if v.hover_within(v.scope_id()) { ch_ink(pal) } else { muted }
-                v.text("label", "Copy", ch_text_style(mut v, ink, 12.0, ui.FACE_MEDIUM))
+                ch_symbol(mut v, "doc.on.doc", 16.0, 12.0, ink, false)
             }
         }
     }

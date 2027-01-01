@@ -365,10 +365,13 @@ priv fn bt_script_session(play: BtScript, file: str, body: str, setup: str, dir:
     // The system Bash profile may print the login name or a shell migration
     // banner. Use a fixed prompt in the private home for repeatable captures.
     for profile in [".bash_profile", ".bashrc"] {
-        if (try std.sys.Fs.write("$work/$profile", std.bytes.of_str("PS1='scenario > '\n"))) is .Err(_) { return bt_refuse("cannot write scenario profile") }
+        if (try std.sys.Fs.write("$work/$profile", std.bytes.of_str("PS1=''\n"))) is .Err(_) { return bt_refuse("cannot write scenario profile") }
     }
     cmd.args = ["--headless"]
-    cmd.env = .Some(["HOME=$work", "PATH=$path", "SHELL=/bin/bash", "BASH_SILENCE_DEPRECATION_WARNING=1", "HSM_TERM_SOCKET=$socket", "HSM_TERM_SHOTS=$dir", "HSM_TERM_DIR=$work/state", "HSM_KEEP_DIR=$work/keep", "LANG=en_US.UTF-8"])
+    // Keep login files and app state private, while showing the same project
+    // as an interactive launch from the calling directory.
+    let project = match bt_over_local(["/bin/pwd", "-P"]) { .Ok(dir) => dir.trim().clone(), .Err(_) => work.clone() }
+    cmd.env = .Some(["HOME=$work", "PWD=$project", "PATH=$path", "SHELL=/bin/bash", "BASH_SILENCE_DEPRECATION_WARNING=1", "HSM_TERM_SOCKET=$socket", "HSM_TERM_SHOTS=$dir", "HSM_TERM_DIR=$work/state", "HSM_KEEP_DIR=$work/keep", "LANG=en_US.UTF-8"])
     let spawned = try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: true, reset_sigpipe: true })
     let .Ok(child) = move spawned else { return bt_refuse("could not launch the headless terminal") }
     let listening = false

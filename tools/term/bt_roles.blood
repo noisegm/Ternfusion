@@ -137,13 +137,13 @@ priv fn ch_or(pal: ChPalette, dark: u32, light: u32, themed: ui.Color) -> ui.Col
     if pal.themed { themed } else { ch_tone(pal, dark, light) }
 }
 
-/// Keeps the terminal behind the chat covered. Only the top of a dark ground is
-/// lifted a little.
+/// Keep the default chat continuous with the terminal ground. Custom
+/// dark themes can still use their own lift or a painted page.
 priv fn bt_omp_backdrop(pal: ChPalette) -> ui.Style {
     // A page of the sheet's own covers it instead.
     if pal.look.skin.page.painted { return ui.Style { clip_children: true } }
     let base = ch_bg(pal, 1.0)
-    if !pal.is_dark { return ui.Style { bg: .Some(base), clip_children: true } }
+    if !pal.is_dark || !pal.themed { return ui.Style { bg: .Some(base), clip_children: true } }
     ui.Style {
         bg: .Some(base), clip_children: true,
         gradient: .Some(ui.Gradient { from: ch_fill(pal, 0.015, 0.0), to: base, vertical: true, rim_alpha: 0.0 }),

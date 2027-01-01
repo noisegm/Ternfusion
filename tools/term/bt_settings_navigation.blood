@@ -4,7 +4,7 @@ namespace bterm
 /// Keep settings edits separate from palette text and the pane's unsent draft.
 priv fn bt_settings_terms(tab: BtSettingsTab) -> str {
     match tab {
-        .General => "start folder shell tabs splits home folder current directory copy on select links browser click new pane program agent profile focus follows mouse place new blocks where they fit right below ask every time at the edge of a tab stay next tab wrap around",
+        .General => "interface language english system default relayout on close start folder shell tabs splits home folder current directory copy on select links browser click new pane program agent profile focus follows mouse place new blocks where they fit right below ask every time at the edge of a tab stay next tab wrap around",
         .Agents => "agent default model engine opens placement split replace new tab chat style reader spine console fold work finished thinking thought lines context line composer notifications attention bring middle turn finished dock badge sound while blood in front hibernation hibernate idle panes live voice microphone speaker echo cancellation noise suppression auto gain",
         .Appearance => "theme light dark palette opacity glass window font typography padding cell width line height widgets pane headers tabs sidebar numbers auto hide interface layout rail float tiles studio dock gap tmux status balance splits background image opacity slideshow shuffle crossfade fade duration clock usage cpu memory omp system import source video gif custom family opentype ligatures",
         .Files => "files editor open file path reveal click preview hidden markdown rendered source wrap code text line numbers absolute relative hybrid auto save language servers lsp",
@@ -146,8 +146,8 @@ priv fn bt_settings_search_box(m: BtWinModel, pal: ChPalette, compact: bool, mut
     let active = m.settings_search
     let ink = ch_quiet(pal)
     v.row("search", ui.Box {
-        h: .Fixed { pt: 30.0 }, align: .Center, gap: 5.0, pad: ui.Insets.xy(7.0, 0.0),
-        style: v.style(ui.Style { bg: .Some(ch_line(pal, 0.05)), corners: .Squircle, radius: 8.0,
+        h: .Fixed { pt: 28.0 }, align: .Center, gap: 5.0, pad: ui.Insets.xy(7.0, 0.0),
+        style: v.style(ui.Style { bg: .Some(ch_or(pal, 0x121419, 0xE5E5E5, ch_line(pal, 0.05))), corners: .Squircle, radius: 8.0,
             border: .Some(if active { ch_or(pal, 0x007DB0, 0x157573, ch_role(pal, .Accent)) } else { ch_line(pal, 0.12) }), border_w: 1.0 }),
     }) { mut v =>
         v.row("input", ui.Box { h: .Fill, align: .Center, gap: 6.0 }) { mut v =>

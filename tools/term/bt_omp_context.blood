@@ -96,7 +96,7 @@ priv fn bt_context_title(home: BtOmp) -> str {
 }
 
 priv fn bt_context_visible(home: BtOmp, box: BtOmpLayout) -> bool {
-    box.count == 0 && box.top >= 18.0 && (home.context_pct is .Some(_) || !home.context.is_empty())
+    box.top >= 18.0 && (home.context_pct is .Some(_) || !home.context.is_empty())
 }
 
 priv struct BtContextBox { x: f32, y: f32, width: f32, height: f32 }

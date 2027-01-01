@@ -214,10 +214,10 @@ index 000000000..318fab719
 +}
 diff --git a/tsp.blood b/tsp.blood
 new file mode 100644
-index 000000000..293090fc9
+index 0000000..4ef72e2
 --- /dev/null
 +++ b/tsp.blood
-@@ -0,0 +1,1797 @@
+@@ -0,0 +1,1993 @@
 +/// Tern Surface Protocol. A document lives in a screen buffer. Overlays
 +/// leave both the underlying document and the terminal grid intact.
 +namespace vt
@@ -268,6 +268,7 @@ index 000000000..293090fc9
 +}
 +
 +priv struct TspState {
++    session: SessionSurface = SessionSurface {},
 +    chunks: TspChunks = TspChunks {},
 +    docs: Vec<TspFlow> = [],
 +    alternate: bool = false,
@@ -1787,6 +1788,7 @@ index 000000000..293090fc9
 +
 +priv fn tsp_complete(mut s: Screen, modes: Modes, mut sink: TermSink, verb: u8, body: [u8]) {
 +    let doc = std.json.Value.parse_bytes(body) ?? { tsp_drop(mut sink.tsp, "flow"); return }
++    session_frame(mut sink.tsp, verb, doc)
 +    if verb == 'q' && sink.tsp_enabled {
 +        if tsp_field(doc, "q") == "hello" && sink.tsp_pending.len() < 32u64 {
 +            sink.tsp.edit = false; sink.tsp.undo = false; sink.tsp.send = false
@@ -2014,6 +2016,200 @@ index 000000000..293090fc9
 +    let i = tsp_index(sink.tsp.docs[idx].items.view_of(), sink.tsp.docs[idx].focus) ?? return ""
 +    if sink.tsp.docs[idx].items[i].kept.is_empty() { return "" }
 +    tsp_drain(mut sink.tsp.docs[idx].items[i])
++}
++
++/// Read-only view of the inline OMP session protocol. The producer owns
++/// editing, ordering and selection. Never turn a display frame into input.
++pub struct SessionChoice {
++    pub id: str, pub name: str, pub detail: str, pub value: str, pub icon: str,
++}
++
++pub struct SessionMessage {
++    pub id: str, pub kind: str, pub text: str = "", body: str = "",
++}
++
++pub struct SessionSurface {
++    pub messages: Vec<SessionMessage> = [],
++    id: str = "", seq: u64 = 0, editor: str = "", list: str = "", overlay: str = "",
++    pub version: str = "", pub tip: str = "", pub model: str = "", pub effort: str = "",
++    pub percent: str = "", pub total: str = "", pub cost: str = "", pub branch: str = "",
++    pub text: str = "", pub hint: str = "", pub cursor: u64 = 0,
++    pub selected: str = "", pub choices: Vec<SessionChoice> = [],
++}
++
++pub fn TermSink.has_session_surface(sink: TermSink) -> bool {
++    !sink.tsp.alternate && !sink.tsp.session.editor.is_empty()
++}
++
++pub fn TermSink.session_surface(sink: TermSink) -> Option<SessionSurface> {
++    if !sink.has_session_surface() { return .None }
++    .Some(sink.tsp.session.clone())
++}
++
++priv fn session_spans(p: std.json.Value, key: str) -> str {
++    let spans = p.get(key) ?? return ""
++    if !spans.is_array() { return tsp_label(spans) ?? "" }
++    let out = ""
++    for i in 0u64..std.num.min(spans.len(), 64u64) {
++        let part = spans.at(i) ?? break
++        out.push(tsp_field(part, "t"))
++        if out.len() >= 512u64 { break }
++    }
++    out
++}
++
++priv fn session_props(mut surface: SessionSurface, p: std.json.Value) {
++    if (try p.get("cursor")) is .Ok(c) { surface.cursor = c.as_u64() ?? 0 }
++    if (try p.get("placeholder")) is .Ok(h) && !h.is_null() { surface.hint = tsp_label(h) ?? "" }
++    if (try p.get("text")) is .Ok(t) && t.as_str() is .Some(text) && text.len() <= 32768u64 { surface.text = text.clone() }
++}
++
++priv fn session_place(mut s: SessionSurface, choice: SessionChoice, before: str) {
++    let i = s.choices.len()
++    if !before.is_empty() {
++        for j in 0u64..s.choices.len() {
++            if s.choices[j].id == before { i = j; break }
++        }
++    }
++    s.choices.push(choice.clone())
++    let end = s.choices.len() - 1
++    while end > i {
++        s.choices[end] = s.choices[end - 1].clone()
++        end -= 1
++    }
++    s.choices[i] = choice.clone()
++}
++
++priv fn session_node(mut s: SessionSurface, node: std.json.Value, parent: str, before: str, depth: u64) {
++    if depth > 12 { return }
++    let id = tsp_field(node, "id")
++    let kind = tsp_field(node, "k")
++    let role = ""
++    if (try node.get("p")) is .Ok(p) {
++        role = tsp_field(p, "role")
++        // Direct message bodies only. Tool previews, thinking sections
++        // and sources can contain their own unrelated Markdown children.
++        if !id.is_empty() && (role == "omp.user" || role == "omp.assistant") {
++            if s.messages.len() >= 64u64 { let _ = s.messages.try_remove(0u64) }
++            s.messages.push(SessionMessage { id: id.clone(), kind: if role == "omp.user" { "user" } else { "reply" } })
++        }
++        if kind == "md" && !id.is_empty() && (try p.get("text")) is .Ok(raw) && raw.as_str() is .Some(text) && text.len() <= 65536u64 {
++            for i in 0u64..s.messages.len() {
++                if s.messages[i].id == parent {
++                    s.messages[i].body = id.clone()
++                    s.messages[i].text = text.clone()
++                    break
++                }
++            }
++        }
++        match role {
++            "omp.welcome.version" => s.version = session_spans(p, "spans"),
++            "omp.welcome.tip-text" => s.tip = tsp_field(p, "text"),
++            "omp.composer.usage" => s.cost = tsp_field(p, "text"),
++            "omp.composer.context" => { s.percent = tsp_field(p, "label"); s.total = tsp_field(p, "total") },
++            "omp.composer.fact" => s.branch = session_spans(p, "spans"),
++            "omp.autocomplete" => { s.overlay = id.clone(); s.list = ""; s.choices = [] },
++            _ => {}
++        }
++        if kind == "editor" && !id.is_empty() {
++            s.editor = id.clone()
++            session_props(mut s, p)
++        } else if kind == "effort" { s.effort = tsp_field(p, "level") }
++        else if kind == "text" && parent == "omp.composer.model" { s.model = session_spans(p, "spans") }
++        else if kind == "list" && !s.overlay.is_empty() {
++            s.list = id.clone()
++            s.selected = tsp_field(p, "selected")
++        } else if kind == "item" && !s.list.is_empty() && parent == s.list && s.choices.len() < 128u64 {
++            session_place(mut s, SessionChoice { id: id.clone(), name: session_spans(p, "label"), detail: session_spans(p, "detail"), value: session_spans(p, "value"), icon: tsp_field(p, "icon") }, before)
++        }
++    }
++    if (try node.get("c")) is .Ok(children) && children.is_array() {
++        let next = if role.is_empty() || role == "omp.user" || role == "omp.assistant" { id.clone() } else { role.clone() }
++        for i in 0u64..children.len() {
++            let child = children.at(i) ?? break
++            session_node(mut s, child, next, "", depth + 1)
++        }
++    }
++}
++
++priv fn session_delta(mut s: SessionSurface, op: std.json.Value) {
++    let verb = tsp_label(op.at(0u64) ?? return) ?? return
++    let id = tsp_label(op.at(1u64) ?? return) ?? return
++    if id.is_empty() { return }
++    if verb == "del" || verb == "text" {
++        for i in 0u64..s.messages.len() {
++            if verb == "del" && s.messages[i].id == id { let _ = s.messages.try_remove(i); return }
++            if s.messages[i].body != id { continue }
++            if verb == "del" { s.messages[i].text = ""; s.messages[i].body = ""; return }
++            let mode = tsp_label(op.at(2u64) ?? return) ?? return
++            let chunk = (op.at(3u64) ?? return).as_str() ?? return
++            if mode == "append" && s.messages[i].text.len() + chunk.len() <= 65536u64 { s.messages[i].text.push(chunk) }
++            if mode == "replace" && chunk.len() <= 65536u64 { s.messages[i].text = chunk.clone() }
++            return
++        }
++    }
++    if verb == "add" {
++        let node = op.at(4u64) ?? return
++        let parent = tsp_label(op.at(2u64) ?? return) ?? ""
++        let before = tsp_label(op.at(3u64) ?? return) ?? ""
++        session_node(mut s, node, parent, before, 0)
++    } else if verb == "del" && (id == s.overlay || id == s.list) {
++        s.overlay = ""; s.list = ""; s.selected = ""; s.choices = []
++    } else if verb == "del" && id == s.editor {
++        s.editor = ""; s.text = ""; s.cursor = 0
++    } else if verb == "set" && id == s.editor {
++        let p = op.at(2u64) ?? return
++        session_props(mut s, p)
++    } else if verb == "text" && id == s.editor {
++        let mode = tsp_label(op.at(2u64) ?? return) ?? return
++        let chunk = (op.at(3u64) ?? return).as_str() ?? return
++        if mode == "append" && s.text.len() + chunk.len() <= 32768u64 { s.text.push(chunk) }
++        if mode == "replace" && chunk.len() <= 32768u64 { s.text = chunk.clone() }
++    } else if verb == "set" && id == s.list {
++        let p = op.at(2u64) ?? return
++        if (try p.get("selected")) is .Ok(sel) { s.selected = tsp_label(sel) ?? "" }
++    } else if verb == "del" || verb == "move" || verb == "set" {
++        for i in 0u64..s.choices.len() {
++            if s.choices[i].id != id { continue }
++            if verb == "set" {
++                let p = op.at(2u64) ?? return
++                if (try p.get("label")) is .Ok(_) { s.choices[i].name = session_spans(p, "label") }
++                if (try p.get("detail")) is .Ok(_) { s.choices[i].detail = session_spans(p, "detail") }
++                if (try p.get("value")) is .Ok(_) { s.choices[i].value = session_spans(p, "value") }
++                return
++            }
++            let item = s.choices.try_remove(i) ?? return
++            if verb == "move" {
++                let before = tsp_label(op.at(3u64) ?? return) ?? ""
++                session_place(mut s, item, before)
++            }
++            return
++        }
++    }
++}
++
++priv fn session_frame(mut state: TspState, verb: u8, doc: std.json.Value) {
++    if state.alternate { return }
++    if verb == 'o' && tsp_field(doc, "mode") == "inline" {
++        state.session = SessionSurface {}
++        if tsp_field(doc, "role") == "omp.session" { state.session.id = tsp_field(doc, "id") }
++        return
++    }
++    if state.session.id.is_empty() { return }
++    if verb == 'x' && tsp_field(doc, "id") == state.session.id { state.session = SessionSurface {}; return }
++    if verb != 'f' || tsp_field(doc, "sf") != state.session.id { return }
++    let seq = (doc.get("s") ?? return).as_u64() ?? return
++    if seq <= state.session.seq { return }
++    let ops = doc.get("ops") ?? return
++    if seq != state.session.seq + 1 || !ops.is_array() || ops.len() > 256u64 {
++        state.session = SessionSurface {}
++        return
++    }
++    for i in 0u64..ops.len() {
++        let op = ops.at(i) ?? break
++        session_delta(mut state.session, op)
++    }
++    state.session.seq = seq
 +}
 diff --git a/kitty/unicode.blood b/kitty/unicode.blood
 --- a/kitty/unicode.blood

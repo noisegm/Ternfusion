@@ -2,11 +2,11 @@ namespace bterm
 
 /// Keep transcript identity independent of any glyphs the model writes.
 /// A row carries only its own display text, not another copy of the stream.
-priv fn bt_event_line(mut rows: Vec<BtOmpRow>, kind: str, text: str, state: str, cols: u64) {
+priv fn bt_event_line(mut rows: Vec<BtOmpRow>, kind: str, text: str, state: str, cols: u64, language: str = "") {
     let mono = bt_event_mono(kind)
     let width = std.num.max(cols, 4u64)
     let rest = std.text.replace(text, "\t", "    ")
-    let detail = BtOmpEvent { kind: kind.clone(), state: state.clone() }
+    let detail = BtOmpEvent { kind: kind.clone(), state: state.clone(), title: language.clone() }
     if mono {
         // Walk unbroken output once. Repeatedly measuring and copying the
         // entire remaining line stalls streaming on minified tool output.
@@ -171,6 +171,7 @@ priv fn bt_event_row(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, at: u
     }
     let mono = bt_event_mono(kind)
     let tint = if kind == "error" || detail.state == "error" { ch_role(pal, .Bad) }
+        else if kind == "code" && bt_code_shell(detail.title) { bt_ink_or(pal.look.skin.block, ch_role(pal, .SyntaxString)) }
         else if kind == "code" { bt_ink_or(pal.look.skin.block, ch_ink(pal)) }
         else { ch_ink(pal) }
     let style = v.style(ui.Style { clip_children: true,

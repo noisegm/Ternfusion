@@ -19,11 +19,13 @@ test "omp menu carries the current choice and uses the same bounds as the card" 
     assert home.items.len() == 2 && home.selected == 1 && home.items[0].state == "sonnet" && home.items[1].name == "modelpreset"
     assert bt_omp_layout(home, 300.0, 500.0) is .None
     let .Some(box) = bt_omp_layout(home, 1000.0, 600.0) else { assert false; return }
-    assert box.left == 132.0 && box.top == 230.0
+    assert box.left == 132.0 && box.top == 227.0
     assert bt_omp_press(home, box, 200.0, 314.0) == "\x1b[99;1~"
-    assert bt_omp_press(home, box, 838.0, 334.0) == "\r"
+    // The popup covers most of Send. Its last visible row owns the overlap.
+    assert bt_omp_press(home, box, 838.0, 334.0) == "\x1b[99;1~"
+    assert bt_omp_press(home, box, 853.0, 334.0) == "\r"
     assert bt_omp_press(home, box, 20.0, 20.0) == ""
-    assert bt_omp_press(home, box, 160.0, 340.0) == "\x1b[99;1~"
+    assert bt_omp_press(home, box, box.left + BT_MENU_X + 10.0, box.top + 110.0) == "\x1b[99;1~"
     let idle = BtOmp { model: "sonnet" }
     let .Some(closed) = bt_omp_layout(idle, 1000.0, 600.0) else { assert false; return }
     assert bt_omp_press(idle, closed, 160.0, 340.0) == "\x1bp"

@@ -101,11 +101,14 @@ priv fn bt_omp_chat_width(w: f32, style: str = "reader") -> f32 {
     std.f32.min(880.0, w - 48.0)
 }
 
-priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<BtOmpFolds> = .None, scroll: Option<BtOmpAnchor> = .None, style: str = "reader", reduced: bool = false) -> Option<BtOmpChat> {
+priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<BtOmpFolds> = .None, scroll: Option<BtOmpAnchor> = .None, style: str = "reader", reduced: bool = false, session: Option<BtOmp> = .None) -> Option<BtOmpChat> {
     if term.is_alt_screen() { return .None }
     let editor = BtOmp {}
     let busy = false
-    if term.sink.tsp_has_editor("omp.editor", "input") {
+    if session is .Some(surface) {
+        editor = surface.clone()
+        busy = editor.streaming
+    } else if term.sink.tsp_has_editor("omp.editor", "input") {
         editor = bt_dock_editor(term, bar, true) ?? return .None
         busy = editor.streaming
     } else {
@@ -512,7 +515,7 @@ priv fn bt_draw_omp_chat(mut v: ui.View<BtMsg>, pal: ChPalette, chat: BtOmpChat,
             }
         }
         if box.count > 0 {
-            v.col("choices", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: box.left + 18.0, top: box.top - box.count.to_f32() * 32.0 - 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.col("choices", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: box.left + BT_MENU_X, top: box.top - box.count.to_f32() * 32.0 - 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 bt_omp_menu(mut v, pal, chat.editor, box)
             }
         }

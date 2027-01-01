@@ -66,5 +66,7 @@ test "context strip opens and dismisses without passing clicks through to the co
     assert !bt_context_visible(home, box)
     home.context_pct = .Some(80)
     box.count = 2
+    assert bt_context_visible(home, box)
+    box.top = 12.0
     assert !bt_context_visible(home, box)
 }

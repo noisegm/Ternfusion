@@ -86,7 +86,7 @@ priv fn bt_do_named(name: str) -> Option<BtAction> {
 }
 
 priv const BT_GOING: str = "Go to directory: "
-priv const BT_ASKING: str = "Ask the agent: "
+priv const BT_ASKING: str = "Ask Carly: "
 priv const BT_TO_SESSION: str = "Move the pane to session: "
 priv const BT_TO_WINDOW: str = "Move the pane to window: "
 priv const BT_TO_TAB: str = "Move the pane to tab number: "
@@ -106,7 +106,11 @@ priv fn bt_prompted_more(mut app: BtApp, wi: u64, query: str, mux: view BtMux, n
     if said.is_empty() { return true }
     for (name, prefix) in BT_TOOL_QUESTIONS {
         if asks != prefix { continue }
-        if name == "search_manual" {
+        if name == "clone_repository" || name == "create_repository" {
+            let args = bt_repository_args(name, said)
+            if args.is_empty() { bt_set_toast(mut app, win_id, "Enter a repository address or path", now_ns) }
+            else { let _ = bt_run_beside(mut app, win_id, bt_login_line(args.view_of()), true, mux, now_ns) }
+        } else if name == "search_manual" {
             bt_settings_manual(mut app, win_id, said, mux, now_ns)
         } else if bt_settings_look_args(name, said) is .Some(args) {
             bt_look_open(mut app, win_id, args.view_of(), mux, now_ns)
@@ -657,12 +661,12 @@ priv fn bt_pip_turn(mut app: BtApp, hide: bool) -> Result<str, str> needs { ui.W
 priv fn bt_gap(cfg: BtConfig) -> f32 { std.num.clamp(cfg.pane_gap, 0.0f32, 32.0f32) }
 
 /// A layout is a set of choices the settings have already, made together. Tern's
-/// manual names these five and describes only the 8 points between tiles.
+/// manual names these five. The default tiles use a four-point gutter.
 priv fn bt_layout(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
     let (tabs, gap, widgets, headers): (str, str, str, str) = match name {
         "rail" => ("side", "8", "false", "false"),
         "float" => ("top", "18", "false", "false"),
-        "tiles" => ("top", "8", "false", "false"),
+        "tiles" => ("top", "4", "false", "false"),
         "studio" => ("side", "8", "true", "true"),
         "dock" => ("top", "4", "true", "false"),
         _ => return,
@@ -678,4 +682,47 @@ priv fn bt_next_layout(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64
     let at: u64 = 4u64
     for i in 0u64..5u64 { if order[i] == app.wins[wi].model.cfg.interface_layout { at = i } }
     bt_layout(mut app, win_id, order[(at + 1u64) % 5u64].clone(), mux, now_ns)
+}
+
+/// Rebuild only the affected split tree. The tab keeps its ID, session,
+/// focus and per-pane processes. A closed final leaf removes the tab.
+priv fn bt_close_and_relayout(mut ws: LyWorkspace, pane: PaneId, threshold: u64, bounds: LyRect) {
+    let before = ly_find_pane(ws, pane) ?? return
+    let old_count = ws.tabs.len()
+    if !ly_close_pane(mut ws, pane) || threshold == 0u64 || ws.tabs.len() != old_count { return }
+    let tab = before.tab_idx
+    let ids = ly_tab_panes(ws.tabs[tab])
+    let count = ids.len()
+    if count < 2u64 || count >= threshold { return }
+    let wide = bounds.w >= bounds.h
+    let across: SplitDir = if wide { .Horizontal } else { .Vertical }
+    let down: SplitDir = if wide { .Vertical } else { .Horizontal }
+    let lanes: u64 = if count >= 5u64 && bounds.w >= 2400.0 { 3u64 } else { 2u64 }
+    let nodes: Vec<LyNode> = []
+    let roots: Vec<u64> = []
+    // The first row fills all lanes. Extra blocks stack in the shorter lane.
+    for i in 0u64..lanes {
+        let root = nodes.len()
+        nodes.push(LyNode.Leaf { pane: ids[i] })
+        let used = 1u64
+        let j = lanes + (lanes - 1u64 - i)
+        while j < count {
+            let next = nodes.len()
+            nodes.push(LyNode.Leaf { pane: ids[j] })
+            let ratio = used.to_f32() / (used + 1u64).to_f32()
+            nodes.push(LyNode.Split { id: ly_alloc_split(mut ws), dir: down, ratio, first: root, second: next })
+            root = nodes.len() - 1u64
+            j += lanes
+            used += 1u64
+        }
+        roots.push(root)
+    }
+    let root = roots[0]
+    for i in 1u64..lanes {
+        let ratio = i.to_f32() / (i + 1u64).to_f32()
+        nodes.push(LyNode.Split { id: ly_alloc_split(mut ws), dir: across, ratio, first: root, second: roots[i] })
+        root = nodes.len() - 1u64
+    }
+    ws.tabs[tab].nodes = move nodes
+    ws.tabs[tab].root = root
 }
