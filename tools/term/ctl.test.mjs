@@ -3182,7 +3182,7 @@ tern.block.define("list", {
     );
     assert.match(
       m.ok("plugin", "run", "shelf.count"),
-      /lines 2 note\.txt\n+info: read one\ttwo\n"three"/,
+      /lines +2 note\.txt\n+info: read one\ttwo\n"three"/,
     );
     assert.match(m.ok("plugin", "commands"), /shelf\.list {2}Books\nshelf\.count {2}Count/);
 
@@ -3618,6 +3618,8 @@ test(
       "new-tab",
       "--",
       "/usr/bin/env",
+      // Exercise the PTY editor that ctl view reads, including its inline drafts.
+      "TERN_TSP=0",
       "AGENT_INSIDE=1",
       process.env.AGENT_BIN,
       "chat",
@@ -3676,6 +3678,8 @@ test(
       "new-tab",
       "--",
       "/usr/bin/env",
+      // Exercise the PTY editor that ctl view reads, including its inline drafts.
+      "TERN_TSP=0",
       "AGENT_INSIDE=1",
       "AGENT_OVERLAY=" + JSON.stringify(config),
       process.env.AGENT_BIN,
@@ -3709,6 +3713,41 @@ test(
     );
     assert.equal(view().split("leave this unsent").length, 2);
     assert.equal(turns, 1);
+  },
+);
+
+test(
+  "Blood omp exposes the native TSP draft once in ctl view and supports undo",
+  { skip: skip || (!process.env.AGENT_BIN && "set AGENT_BIN to the Blood agent") },
+  async (t) => {
+    const m = machine(t);
+    writeFileSync(path.join(m.root, ".zshrc"), "# isolated test shell\n");
+    await m.start(["--cols", "110", "--rows", "36"]);
+    const id = m.ok(
+      "new-tab",
+      "--",
+      "/usr/bin/env",
+      "AGENT_INSIDE=1",
+      process.env.AGENT_BIN,
+      "chat",
+      "--url",
+      "http://127.0.0.1:1",
+      "--model",
+      "demo",
+    );
+    const input = () => {
+      const row = m.ctl("tsp", id, "state", "input");
+      return row.status === 0 ? JSON.parse(row.stdout) : {};
+    };
+    await until(() => input().sendable, "native editor", 30000);
+    m.ok("tsp", id, "edit", "input", "0", "0", "a🙂z");
+    await until(() => input().text === "a🙂z", "native draft");
+    assert.equal(input().len, 4);
+    assert.equal(m.ok("view", id).split("a🙂z").length, 2);
+    m.ok("tsp", id, "undo", "input");
+    await until(() => input().text === "", "draft undo");
+    m.ok("tsp", id, "redo", "input");
+    await until(() => input().text === "a🙂z", "draft redo");
   },
 );
 
@@ -3847,6 +3886,17 @@ test("finds a line that has scrolled away", { skip }, async (t) => {
   );
 });
 
+// Select the first tab using its real hit target. The track moves with
+// the window width and the space reserved for window controls.
+async function selectFirstTab(m, x, y) {
+  for (let px = 20; px < 400; px += 15) {
+    m.ok("click", String(Math.round(x + px)), String(Math.round(y / 2)));
+    await sleep(150);
+    if (m.panes().find((p) => p.focused)?.tab === 1) return x + px;
+  }
+  assert.fail("the first tab is missing from the bar");
+}
+
 test(
   "panes have headers to drag them by, and panes and tabs are dragged to places",
   { skip },
@@ -3867,8 +3917,8 @@ test(
     const at = (...n) => n.map((v) => String(Math.round(v)));
     const leftOf = (one, two) => m.pane(one).x < m.pane(two).x;
     assert.ok(leftOf("1.1", "1.2"));
-    // The left pane, taken by its header, onto the middle of the right one.
-    m.ok("drag", ...at(x + w / 4, y + 8, x + (3 * w) / 4, y + h / 2));
+    // Grab the header to the left of its centered menu grip.
+    m.ok("drag", ...at(x + w / 8, y + 8, x + (3 * w) / 4, y + h / 2));
     await until(() => leftOf("1.2", "1.1"), "the panes swapped");
     // Without headers, Cmd and Option held do the same.
     m.ok("set", "pane_headers", "false");
@@ -3879,8 +3929,9 @@ test(
     await until(() => m.panes().length === 3, "the new tab");
     const last = m.panes().find((p) => p.tab === 2);
     const added = `${last.window}.${last.pane}`;
-    m.ok("drag", ...at(x + 90, y / 2, x + w - 20, y / 2));
-    await until(() => m.pane(added).tab === 1 || m.ok("ls"), "the tabs moved");
+    const tabAt = await selectFirstTab(m, x, y);
+    m.ok("drag", ...at(tabAt + 5, y / 2, x + w - 20, y / 2));
+    await until(() => m.pane(added).tab === 1, "the tabs moved");
   },
 );
 
@@ -3897,22 +3948,14 @@ test("a pane is dropped onto a tab, and onto the pile at the bottom edge", { ski
   const at = (...n) => n.map((v) => String(Math.round(v)));
   const inTab = (n) => m.panes().filter((p) => p.tab === n).length;
   assert.deepEqual([inTab(1), inTab(2)], [1, 2]);
-  // The first tab's place in the bar is where a click shows it.
-  const shown = () => m.panes().find((p) => p.focused)?.tab;
-  let tabAt = 0;
-  for (let px = 20; px < 400 && !tabAt; px += 15) {
-    m.ok("click", ...at(x + px, y / 2));
-    await sleep(150);
-    if (shown() === 1) tabAt = px;
-  }
-  assert.ok(tabAt, "the first tab is in the bar");
+  const tabAt = await selectFirstTab(m, x, y);
   m.ok("select-tab", "2");
   await sleep(500);
-  m.ok("drag", ...at(x + w / 4, y + 8, x + tabAt + 5, y / 2));
+  m.ok("drag", ...at(x + w / 8, y + 8, tabAt + 5, y / 2));
   await until(() => inTab(1) === 2 && inTab(2) === 1, "the pane joined the first tab");
   m.ok("select-tab", "1");
   await sleep(800);
-  m.ok("drag", ...at(x + w / 4, y + 8, x + w / 2, y + h - 2));
+  m.ok("drag", ...at(x + w / 8, y + 8, x + w / 2, y + h - 2));
   await until(() => m.panes().length === 2, "the pane was parked");
   m.ok("do", "unpark_pane");
   await until(() => m.panes().length === 3, "and comes back");
@@ -4233,6 +4276,18 @@ test("the work beside a chat is counted above the draft, and a click lists it", 
   m.ok("press", "escape");
   // The pointer still rests on the count, which may keep its colour for that.
   await until(() => changed(closed).length <= chip.length, "the list to close");
+});
+
+test("theme list includes restorable appearance selectors", { skip }, async (t) => {
+  const m = machine(t);
+  await m.start();
+  m.ok("theme", "set", "Tokyo Night");
+  const names = m.ok("theme", "list").split("\n").map((name) => name.replace(/ \*$/, ""));
+  for (const mode of ["Light", "Dark", "System", "Blood Light", "Blood Dark"]) {
+    assert.equal(names.filter((name) => name === mode).length, 1, mode);
+    m.ok("theme", "set", mode);
+    await until(() => m.ok("settings").includes(`theme = "${mode}"`), mode);
+  }
 });
 
 test("each appearance keeps a theme, chosen among Tern's and one's own", { skip }, async (t) => {
@@ -4603,25 +4658,35 @@ test("a lens is drawn over the output it was made of", drawn, async (t) => {
 test("panes keep the gap asked for, and the five layouts set theirs", { skip }, async (t) => {
   const m = machine(t);
   await m.start();
-  const left = () => Number(m.ok("bounds").split(/\s+/)[0]);
-  const has = (line) => until(() => m.ok("settings").includes(line) || "not yet", line);
-  assert.equal(left(), 8);
+  // Use even dimensions so integer pane coordinates preserve the split.
+  m.ok("size", "1040", "680");
+  const has = (line) => until(() => m.ok("settings").includes(line), line);
+  const right = m.ok("split", "right");
+  // The window edge has no gap. Measure the two facing pane borders.
+  const gap = (expected) => until(() => {
+    const panes = m.panes();
+    const first = panes.find((p) => p.pane === 1);
+    const second = panes.find((p) => `${p.window}.${p.pane}` === right);
+    return first && second && second.x - first.x - first.w === expected;
+  }, `a ${expected}-point split gap`);
+  await gap(4);
   m.ok("set", "pane_gap", "0");
-  await until(() => left() === 0 || left(), "no gap");
+  await gap(0);
   m.ok("do", "layout:float");
-  await until(() => left() === 18 || left(), "floating panes stand apart");
+  await gap(18);
   await has('interface_layout = "float"');
   m.ok("do", "next_layout");
-  await until(() => left() === 8 || left(), "tiles are 8 apart");
+  await gap(8);
   await has('interface_layout = "tiles"');
   m.ok("do", "next_layout");
   await has("widget_bar = true");
   await has("pane_headers = true");
-  assert.ok(left() > 100, "studio keeps the tabs at the side");
+  assert.ok(m.pane("1.1").x > 100, "studio keeps the tabs at the side");
   m.ok("do", "gaps");
   m.ok("write", "12");
   m.ok("press", "enter");
   await has("pane_gap = 12");
+  await gap(12);
 });
 
 test("a background that shows through is drawn so", drawn, async (t) => {

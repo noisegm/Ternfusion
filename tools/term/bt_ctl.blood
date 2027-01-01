@@ -1442,6 +1442,11 @@ priv fn bt_ctl_theme(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux,
             let shown: str = if bt_appearance(app.cfg.theme) is .Some(_) { looks[bt_look_kept(looks.view_of(), app.cfg, bt_omp_settings(), dark)].name.clone() } else { app.cfg.theme.trim().clone() }
             let all: Vec<str> = ["agent", "omp", "omp-auto", "omp-dark", "omp-light"]
             for look in looks { all.push(look.name.clone()) }
+            // A client must be able to restore the appearance mode after
+            // trying a named theme, even when the active look has another name.
+            for mode in ["System", "Light", "Dark", "Blood Dark", "Blood Light"] {
+                if !bt_has_name(all.view_of(), mode) { all.push(mode.clone()) }
+            }
             if !bt_has_name(all.view_of(), shown) { all.push(shown.clone()) }
             for t in all { out.push("$t${if t == shown { " *" } else { "" }}\n") }
             bt_done(out)

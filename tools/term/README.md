@@ -963,11 +963,13 @@ with `--check` it compares them with it instead.
 
 ## Layouts, gaps and backgrounds
 
-`Layout: Rail`, `Float`, `Tiles`, `Studio` and `Dock` in the palette each set
-where the tabs are, the gap between panes, the widget bar and pane headers;
-`Next Layout` goes round them and `Change Gaps…` sets `pane_gap` (0 to 32).
-Tern's manual names these five and describes only the 8 points between tiles,
-so what the others set here is our choice. `background_image` is a picture,
+A fresh window leaves four points between split pane borders, matching
+the default Tern 1.0.7 split. `Change Gaps…` sets `pane_gap` from 0 to 32.
+The five layout presets also change the gap. Rail, Tiles and Studio use
+eight points, Float uses 18 and Dock uses four. `Next Layout` cycles through
+the presets and applies their tab, widget bar and pane header settings.
+
+`background_image` is a picture,
 an animated GIF or a folder of them behind the panes, shown at
 `background_image_opacity` (0.2) and changed every `background_slideshow`
 seconds (15). A video plays without sound through `ffmpeg`, which is stopped
