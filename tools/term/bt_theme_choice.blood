@@ -235,10 +235,26 @@ priv fn bt_omp_settings() -> str needs { std.sys.Env, std.sys.Fs } {
     std.sys.Fs.read_text(std.path.join(dir, "config.yml")) ?? ""
 }
 
-/// The sheet that settings with an appearance come to.
-priv fn bt_appearance_sheet(cfg: BtConfig, config_path: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    let looks = bt_looks(config_path)
-    looks[bt_look_kept(looks.view_of(), cfg, bt_omp_settings(), bt_wants_dark(cfg))].sheet.clone()
+/// A single pass through the event loop shares one view of the files.
+/// The next poll starts empty so edits to themes and profiles are visible.
+priv struct BtThemeScan {
+    looks: Vec<BtThemeLook> = [],
+    source: Option<str> = .None,
+}
+
+priv fn BtThemeScan.settings(mut scan: BtThemeScan) needs { std.sys.Env, std.sys.Fs } {
+    if scan.source is .None { scan.source = .Some(bt_omp_settings()) }
+}
+
+priv fn BtThemeScan.catalog(mut scan: BtThemeScan, path: str) needs { std.sys.Env, std.sys.Fs } {
+    if scan.looks.is_empty() { scan.looks = bt_looks(path) }
+    scan.settings()
+}
+
+priv fn BtThemeScan.appearance(mut scan: BtThemeScan, cfg: BtConfig, path: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    scan.catalog(path)
+    let index = bt_look_kept(scan.looks.view_of(), cfg, scan.source ?? "", bt_wants_dark(cfg))
+    scan.looks[index].sheet.clone()
 }
 
 /// Whether `name` can stand in the settings as `theme`.
@@ -307,11 +323,12 @@ priv fn bt_in_theme_picker(m: BtWinModel) -> bool {
 }
 
 /// The files changed while the list is open.
-priv fn bt_looks_poll(mut app: BtApp) needs { std.sys.Env, std.sys.Fs } {
+priv fn bt_looks_poll(mut app: BtApp, mut scan: BtThemeScan) needs { std.sys.Env, std.sys.Fs } {
     for wi in 0u64..app.wins.len() {
         let picking = app.wins[wi].model.overlay is .Palette { .. }
         if !picking && !(app.wins[wi].model.overlay is .Settings { .. }) { continue }
-        if !bt_looks_give(mut app.wins[wi].model, bt_looks(app.cfg_store.path), app.cfg, bt_omp_settings()) || !picking { continue }
+        scan.catalog(app.cfg_store.path)
+        if !bt_looks_give(mut app.wins[wi].model, scan.looks, app.cfg, scan.source ?? "") || !picking { continue }
         let at = match app.wins[wi].model.overlay { .Palette { selected, .. } => selected, _ => 0u64 }
         let themes = bt_in_theme_picker(app.wins[wi].model)
         bt_look_side(mut app.wins[wi].model, app.keymap, app.wins[wi].model.look_dark)

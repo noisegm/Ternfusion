@@ -69,7 +69,7 @@ priv fn bt_render_surface(m: BtWinModel, pi: u64, w: f32, h: f32) -> Option<BtOm
     home.focused = bt_pane_has_keys(m, m.panes[pi].id) && m.overlay is .None
     home.caret_on = m.panes[pi].state.editor_caret()
     if !home.events.is_empty() {
-        let chat = bt_omp_chat(m.panes[pi].state.term, "", w, h, .Some(bt_omp_folds_for(m, pi)), m.panes[pi].omp_scroll, m.cfg.chat_style, m.preferred_motion is .Reduced, .Some(home)) ?? return .None
+        let chat = bt_omp_chat(m.panes[pi].state.term, "", w, h, .Some(bt_omp_folds_for(m, pi)), m.panes[pi].omp_scroll, m.cfg.chat_style, m.preferred_motion is .Reduced, .Some(home), m.panes[pi].omp_wheel.layout) ?? return .None
         return .Some(.Chat(chat))
     }
     let layout = bt_omp_layout(home, w, h) ?? return .None

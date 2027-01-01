@@ -319,3 +319,17 @@ test(
     }
   },
 );
+
+test("standalone and embedded plugin VMs agree on JSON values", () => {
+  // Each native VM boots before modules or filesystem access are available.
+  const encoder = (source) => {
+    const start = source.indexOf("local function jsonString(text)");
+    const end = source.indexOf("\n", source.indexOf("function tern.json.encode(", start));
+    assert.ok(start >= 0 && end > start);
+    return source.slice(start, end);
+  };
+  for (const name of ["check", "window"]) {
+    const source = readFileSync(new URL(`native/live/${name}.luau`, import.meta.url), "utf8");
+    assert.equal(encoder(source), encoder(prelude), name);
+  }
+});

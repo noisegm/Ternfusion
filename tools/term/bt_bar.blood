@@ -134,7 +134,7 @@ priv fn bt_omp_surface(m: BtWinModel, pi: u64, w: f32, h: f32) -> Option<BtOmpSu
     let folds = bt_omp_folds_for(m, pi)
     let scroll = m.panes[pi].omp_scroll.clone()
     if scroll is .None { scroll = folds.disclosure.anchor.clone() }
-    if bt_omp_chat(m.panes[pi].state.term, m.panes[pi].reports.bar, w, h, .Some(folds), scroll, m.cfg.chat_style, m.preferred_motion is .Reduced) is .Some(chat) {
+    if bt_omp_chat(m.panes[pi].state.term, m.panes[pi].reports.bar, w, h, .Some(folds), scroll, m.cfg.chat_style, m.preferred_motion is .Reduced, .None, m.panes[pi].omp_wheel.layout) is .Some(chat) {
         let shown = chat
         shown.editor.context_open = m.panes[pi].omp_context_open && m.cfg.context_line
         shown.editor.work_open = m.panes[pi].omp_work_open
@@ -245,8 +245,14 @@ priv fn bt_omp_wheel(mut app: BtApp, win_id: u64, at: LyPaneRect, ev: ui.engine.
     }
     if surface is .Chat(chat) {
         let n = if delta > 0 { delta.to_u64() } else { (-delta).to_u64() }
+        let target = bt_omp_scroll(chat, delta > 0, n)
+        if target is .None { app.wins[wi].model.panes[pi].omp_wheel.layout = .None }
+        else if !chat.reused {
+            let folds = bt_omp_folds_for(app.wins[wi].model, pi)
+            app.wins[wi].model.panes[pi].omp_wheel.layout = bt_scroll_layout(chat, bt_chat_cols(at.rect.w, chat.style), folds)
+        }
         bt_disclosure_release(mut app.wins[wi].model.panes[pi].omp_folds.disclosure)
-        app.wins[wi].model.panes[pi].omp_scroll = bt_nav_anchor(chat, bt_omp_scroll(chat, delta > 0, n))
+        app.wins[wi].model.panes[pi].omp_scroll = bt_nav_anchor(chat, target)
         app.wins[wi].model.dirty = true
         return true
     }

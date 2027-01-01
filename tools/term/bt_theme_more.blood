@@ -30,7 +30,7 @@ priv fn bt_pane_theme_get(pane: str) -> str needs { std.sys.Env, std.sys.Fs } {
 
 /// Config changes invalidate pane colours. Check for edits to active
 /// overrides on the same timer as the window's omp theme.
-priv fn bt_apply_pane_themes(mut app: BtApp, poll: bool) needs { web.Web, std.sys.Env, std.sys.Fs } {
+priv fn bt_apply_pane_themes(mut app: BtApp, poll: bool, mut scan: BtThemeScan) needs { web.Web, std.sys.Env, std.sys.Fs } {
     for wi in 0u64..app.wins.len() {
         for pi in 0u64..app.wins[wi].model.panes.len() {
             let pending = app.wins[wi].model.panes[pi].theme_pending
@@ -45,7 +45,7 @@ priv fn bt_apply_pane_themes(mut app: BtApp, poll: bool) needs { web.Web, std.sy
             if !name.is_empty() {
                 cfg.theme = name.clone()
                 cfg.system_light = bt_omp_light()
-                bt_load_theme(mut cfg, app.cfg_store.path)
+                bt_load_theme_in(mut cfg, app.cfg_store.path, mut scan)
             }
             if !pending && app.wins[wi].model.panes[pi].pane_sheet == cfg.theme_colors { continue }
             app.wins[wi].model.panes[pi].pane_theme = name.clone()

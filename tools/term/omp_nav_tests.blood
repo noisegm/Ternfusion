@@ -241,3 +241,28 @@ test "console dashes follow source events without marking wrapped lines or quote
     assert bt_nav_target(chat, "next") == .Some(marks[1].row)
     assert bt_track_mark_at(chat, 930.0, 12.0 + marks[1].y, 936.0) == .Some(marks[1].row)
 }
+
+test "scroll layout follows the current anchor and rejects edited events, resizing and folding" {
+    let chat = bt_nav_fixture("")
+    chat.rows.clear()
+    chat.editor.events = [BtOmpEvent { kind: "reply", text: std.text.repeat("word ", 600) }]
+    let folds = BtOmpFolds {}
+    bt_chat_rows(mut chat, 48, folds, .None)
+    let saved = bt_scroll_layout(chat, 48, folds)
+    let fresh = chat.clone()
+    fresh.rows.clear()
+    let hit = fresh.clone()
+    bt_chat_rows(mut hit, 48, folds, saved)
+    assert hit.reused && hit.rows.len() == chat.rows.len()
+    bt_omp_page(mut hit, .Some(3u64))
+    assert hit.start == 3
+    let resized = fresh.clone()
+    bt_chat_rows(mut resized, 24, folds, saved)
+    assert !resized.reused && resized.rows.len() > chat.rows.len()
+    let folded = fresh.clone()
+    bt_chat_rows(mut folded, 48, BtOmpFolds { all: true }, saved)
+    assert !folded.reused
+    fresh.editor.events[0].text = "new answer"
+    bt_chat_rows(mut fresh, 48, folds, saved)
+    assert !fresh.reused && fresh.rows.len() < chat.rows.len()
+}

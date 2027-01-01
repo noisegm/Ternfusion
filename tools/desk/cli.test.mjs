@@ -168,6 +168,31 @@ test("each page shows what its source said", (t) => {
   assert.match(b.section("Code", "This checkout").rows[0].text, /1,234,567 lines in 1,200 files/);
 });
 
+test("Desk uses one blocked snapshot for Today and Work, including an empty list", (t) => {
+  const today = `import { execFileSync } from "node:child_process";
+const { issues } = JSON.parse(execFileSync(process.env.HSM_COMPANY_OS_BR, ["blocked", "--json"]));
+console.log(JSON.stringify({ ...${JSON.stringify(TODAY)}, blocked: issues.length,
+  blocked_rows: process.env.HSM_DESK_ROWS === "1" ? issues : undefined }));`;
+  const s = site(t, { today });
+  writeFileSync(join(s.dir, "scripts/company-os"), "exit 1\n");
+  for (const count of [1, 0]) {
+    const issues = [{ id: "wait", title: "Waiting", priority: 1 }].slice(0, count);
+    writeFileSync(
+      s.env.HSM_COMPANY_OS_BR,
+      `#!/bin/sh
+if [ "$1" = blocked ]; then
+  echo blocked >> blocked-calls
+  echo '${JSON.stringify({ issues })}'
+else
+  echo '[]'
+fi`,
+    );
+    const board = s.board();
+    assert.equal(board.section("Work", "Blocked").rows.length, count);
+    assert.equal(readFileSync(join(s.dir, "blocked-calls"), "utf8"), "blocked\n".repeat(2 - count));
+  }
+});
+
 test("company reads run one at a time, and expired approvals are only counted", (t) => {
   const s = site(t);
   const b = s.board();

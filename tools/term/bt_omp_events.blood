@@ -45,6 +45,7 @@ priv fn bt_event_duration(ms: u64) -> str {
 
 /// Per-call disclosure survives subsequent deltas. Ctrl+O resets the local
 /// choices, matching omp's transcript-wide expansion.
+@derive(std.Eq)
 priv struct BtOmpFolds {
     thought_lines: u64 = 0u64, mcp_files: bool = false,
     shell_pitch: f32 = 16.0, group_work: bool = true, fold_finished: bool = true, fold_thinking: bool = true,

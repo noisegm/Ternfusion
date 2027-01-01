@@ -74,6 +74,8 @@ rm -r "$work/pkg"
 (cd "$work/vt" && patch -s -F0 -p1 < "$here/vt.patch")
 cp "$here/vt.package" "$work/vt/package.blood"
 cp "$here"/*_tests.blood "$here"/bt_*.blood "$work/term/"
+# Compile the shared Look preferences in each binary's namespace.
+sed 's/^namespace look$/namespace bterm/' "$here/../look/preferences.blood" > "$work/term/bt_look_prefs.blood"
 # Blood reserves ui.*. Our widget is tview and motion is a separate package.
 # Avoid rewriting hundreds of unchanged files on external build volumes.
 python3 - "$work" <<'PY'

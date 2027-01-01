@@ -108,7 +108,7 @@ priv struct TodayRow { text: str = "", age: Option<str> = .None, next: Option<st
 @derive(std.Json)
 priv struct Health { ok: bool = false, message: str = "" }
 @derive(std.Json)
-priv struct Today { health: Health = Health {}, needs: Vec<TodayRow> = [], backlog: Vec<TodayRow> = [], running: Vec<TodayRow> = [], next_up: Vec<TodayRow> = [], blocked: Option<u64> = .None }
+priv struct Today { health: Health = Health {}, needs: Vec<TodayRow> = [], backlog: Vec<TodayRow> = [], running: Vec<TodayRow> = [], next_up: Vec<TodayRow> = [], blocked: Option<u64> = .None, blocked_rows: Option<Vec<Issue>> = .None }
 
 priv fn Site.today_rows(s: Site, rows: [TodayRow], tone: Tone) -> Vec<Row> {
     let out: Vec<Row> = []
@@ -128,11 +128,16 @@ priv fn Site.today_rows(s: Site, rows: [TodayRow], tone: Tone) -> Vec<Row> {
 /// `scripts/company-os-today.mjs` decides what belongs here and in what order,
 /// and names only commands that read.
 pub fn Site.today(s: Site, mut b: Board) needs { Desk } {
-    let went = try { decoded<Today>(worked(s.ask([s.node.clone(), "${s.repo}/scripts/company-os-today.mjs", "--json"], 60)?, "The Today report")?, "The Today report")? }
+    let _ = s.today_snapshot(mut b)
+}
+
+priv fn Site.today_snapshot(s: Site, mut b: Board) -> Option<Vec<Issue>> needs { Desk } {
+    let went = try { decoded<Today>(worked(s.ask(["HSM_DESK_ROWS=1", "HSM_COMPANY_OS_BR=${s.beads}", s.node.clone(), "${s.repo}/scripts/company-os-today.mjs", "--json"], 60)?, "The Today report")?, "The Today report")? }
     match went {
         .Err(e) => {
             b.headline = "The Today report could not be read"
             b.put(Page { name: "Today", sections: [Section { title: "Needs you", trouble: e.why.clone() }] })
+            .None
         },
         .Ok(t) => {
             b.ready = t.health.ok
@@ -145,6 +150,7 @@ pub fn Site.today(s: Site, mut b: Board) needs { Desk } {
                 Section { title: "Next up", rows: s.today_rows(t.next_up, .Plain), note: blocked },
                 Section { title: "Urgent backlog", rows: s.today_rows(t.backlog, .Plain) },
             ] })
+            t.blocked_rows.clone()
         },
     }
 }
@@ -158,16 +164,18 @@ priv struct IssueList { issues: Vec<Issue> = [] }
 
 priv const MOST_ROWS: u64 = 60
 
-priv fn Site.issues(s: Site, title: str, empty: str, words: [str]) -> Section needs { Desk } {
+priv fn Site.read_issues(s: Site, words: [str]) -> Vec<Issue> needs { Desk } fails { Failed } {
+    let all: Vec<str> = [s.beads.clone()]
+    for w in words { all.push(w.clone()) }
+    all.push("--json")
+    let text = worked(s.ask(all, 20)?, "The issue list")?
+    // `list` wraps its array.
+    if std.text.trim(text).starts_with("\u{7B}") { decoded<IssueList>(text, "The issue list")?.issues } else { decoded<Vec<Issue>>(text, "The issue list")? }
+}
+
+priv fn Site.issues(s: Site, title: str, empty: str, words: [str], snapshot: Option<Vec<Issue>> = .None) -> Section needs { Desk } {
     let out = Section { title: title.clone() }
-    let went = try {
-        let all: Vec<str> = [s.beads.clone()]
-        for w in words { all.push(w.clone()) }
-        all.push("--json")
-        let text = worked(s.ask(all, 20)?, "The issue list")?
-        // `list` wraps its array.
-        if std.text.trim(text).starts_with("\u{7B}") { decoded<IssueList>(text, "The issue list")?.issues } else { decoded<Vec<Issue>>(text, "The issue list")? }
-    }
+    let went = try { if snapshot is .Some(rows) { rows.clone() } else { s.read_issues(words)? } }
     match went {
         .Err(e) => out.trouble = e.why.clone(),
         .Ok(issues) => {
@@ -184,10 +192,14 @@ priv fn Site.issues(s: Site, title: str, empty: str, words: [str]) -> Section ne
 }
 
 pub fn Site.work(s: Site, mut b: Board) needs { Desk } {
+    s.work_snapshot(mut b, .None)
+}
+
+priv fn Site.work_snapshot(s: Site, mut b: Board, blocked: Option<Vec<Issue>>) needs { Desk } {
     let sections: Vec<Section> = [
         s.issues("In progress", "Nobody has claimed anything.", ["list", "--status", "in_progress"]),
         s.issues("Ready to pick up", "Nothing unblocked is ready.", ["ready", "--limit", "0"]),
-        s.issues("Blocked", "Nothing is blocked.", ["blocked"]),
+        s.issues("Blocked", "Nothing is blocked.", ["blocked"], blocked),
     ]
     b.put(Page { name: "Work", count: sections[0].rows.len(), sections })
 }
@@ -485,9 +497,9 @@ pub fn read_all(save: bool) -> Board needs { Desk } fails { std.sys.IoError } {
     b.read_at = std.time.format_rfc3339(std.sys.Clock.wall())
     s.actions(mut b)
     if save { save_board(b)? }
-    s.today(mut b)
+    let blocked = s.today_snapshot(mut b)
     if save { save_board(b)? }
-    s.work(mut b)
+    s.work_snapshot(mut b, blocked)
     if save { save_board(b)? }
     s.company_page(mut b)
     if save { save_board(b)? }

@@ -1478,7 +1478,8 @@ priv fn bt_ctl_theme(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux,
             let chosen = if name == "default" { "" } else { name.clone() }
             if !bt_pane_theme_set(key, chosen) { return bt_refuse("cannot save pane theme") }
             app.wins[wi].model.panes[pi].theme_pending = true
-            bt_apply_pane_themes(mut app, false)
+            let scan = BtThemeScan {}
+            bt_apply_pane_themes(mut app, false, mut scan)
             bt_done("")
         },
         // What the client read, to be saved and shown.
@@ -1550,8 +1551,8 @@ priv fn bt_ctl_listen(mut app: BtApp) needs { ui.WindowHost, std.sys.Fs, std.sys
 }
 
 /// Answers whoever waits at the door.
-priv fn bt_ctl_serve(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
-    if now_ns >= app.extra.next_ns { bt_follow_omp(mut app, mux, now_ns) }
+priv fn bt_ctl_serve(mut app: BtApp, mux: view BtMux, now_ns: u64, mut scan: BtThemeScan) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    if now_ns >= app.extra.next_ns { bt_follow_omp(mut app, mux, now_ns, mut scan) }
     if now_ns >= app.extra.next_ns { bt_idle_tick(mut app, now_ns) }
     if app.extra.door < 0i32 { return }
     while keep.visitor(app.extra.door) is .Some(who) {
@@ -1710,6 +1711,17 @@ priv fn bt_ctl_client(words: [str]) -> u8 needs { std.sys.Env, std.sys.Stdio, st
     bt_ctl_send(asked, wait)
 }
 
+/// Both commands make the same initial exchange. Their wait protocols differ.
+priv fn bt_ctl_request(path: str, asked: BtAsk) -> Option<str> needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.os.Libc } {
+    let got = try keep.ask_door(path, std.json.encode(asked))
+    let (done, text) = match got {
+        .Ok(pair) => pair,
+        .Err(keep.Failed { why }) => { std.sys.Stdio.eprintln("bterm: $why"); return .None },
+    }
+    if !done { std.sys.Stdio.eprintln("bterm: ${std.text.trim_end(text)}"); return .None }
+    .Some(text)
+}
+
 /// `bterm ctl browser wait PANE [--timeout SECONDS]`: until the page has arrived.
 priv fn bt_ctl_wait(asked: BtAsk) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.os.Libc } {
     let path: str = bt_ctl_socket()
@@ -1731,13 +1743,8 @@ priv fn bt_ctl_wait(asked: BtAsk) -> u8 needs { std.sys.Process, std.sys.Env, st
 
 /// `bterm ctl browser …`: an answer that a page owes is waited for.
 priv fn bt_ctl_browser(asked: BtAsk) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.os.Libc } {
-    let path: str = bt_ctl_socket()
-    let got = try keep.ask_door(path, std.json.encode(asked))
-    let (done, text) = match got {
-        .Ok(pair) => pair,
-        .Err(keep.Failed { why }) => { std.sys.Stdio.eprintln("bterm: $why"); return 1u8 },
-    }
-    if !done { std.sys.Stdio.eprintln("bterm: ${std.text.trim_end(text)}"); return 1u8 }
+    let path = bt_ctl_socket()
+    let text = bt_ctl_request(path, asked) ?? return 1u8
     if !text.starts_with("?") { let _ = try std.sys.Stdio.write_out(text); return 0u8 }
     let request: str = std.text.trim_end(text)[1u64..std.text.trim_end(text).len()].clone()
     for _ in 0u64..300u64 {
@@ -1754,13 +1761,8 @@ priv fn bt_ctl_browser(asked: BtAsk) -> u8 needs { std.sys.Process, std.sys.Env,
 
 /// Hands one request to the running terminal and says what came back.
 priv fn bt_ctl_send(asked: BtAsk, wait: bool) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.os.Libc } {
-    let path: str = bt_ctl_socket()
-    let got = try keep.ask_door(path, std.json.encode(asked))
-    let (done, text) = match got {
-        .Ok(pair) => pair,
-        .Err(keep.Failed { why }) => { std.sys.Stdio.eprintln("bterm: $why"); return 1u8 },
-    }
-    if !done { std.sys.Stdio.eprintln("bterm: ${std.text.trim_end(text)}"); return 1u8 }
+    let path = bt_ctl_socket()
+    let text = bt_ctl_request(path, asked) ?? return 1u8
     if !asked.words.is_empty() && asked.words[0u64] == "whoami" {
         let _ = try std.sys.Stdio.write_out(bt_whoami_reply(text, asked.words[asked.words.len() - 1u64] == "--json"))
     } else {

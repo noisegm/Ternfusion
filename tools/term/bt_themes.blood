@@ -319,11 +319,16 @@ priv fn bt_json_text(v: std.json.Value, path: [str]) -> Option<str> {
 
 /// Reads the file of the theme that the settings name, when it is none of ours.
 priv fn bt_load_theme(mut cfg: BtConfig, config_path: str) needs { std.sys.Env, std.sys.Fs } {
+    let scan = BtThemeScan {}
+    bt_load_theme_in(mut cfg, config_path, mut scan)
+}
+
+priv fn bt_load_theme_in(mut cfg: BtConfig, config_path: str, mut scan: BtThemeScan) needs { std.sys.Env, std.sys.Fs } {
     cfg.theme_colors = ""
     let named: str = cfg.theme.trim().clone()
     if named == "agent" { cfg.theme_colors = bt_agent_theme(); return }
-    if bt_appearance(named) is .Some(_) { cfg.theme_colors = bt_appearance_sheet(cfg, config_path); return }
-    if bt_follows_omp(named) { cfg.theme_colors = bt_omp_theme(config_path, bt_omp_says_light(cfg)); return }
+    if bt_appearance(named) is .Some(_) { cfg.theme_colors = scan.appearance(cfg, config_path); return }
+    if bt_follows_omp(named) { cfg.theme_colors = scan.omp_sheet(config_path, bt_omp_says_light(cfg)); return }
     if named.starts_with("plugin.") {
         for (name, dir, p) in bt_plugins() {
             if "plugin.$name" == named && !p.theme.is_empty() { cfg.theme_colors = std.sys.Fs.read_text(std.path.join(dir, p.theme)) ?? "" }
@@ -335,8 +340,8 @@ priv fn bt_load_theme(mut cfg: BtConfig, config_path: str) needs { std.sys.Env, 
         // A sheet may build on another of one's own, which only the list knows.
         if bt_css_base(text).is_empty() || bt_theme_index(bt_css_base(text)) is .Some(_) { cfg.theme_colors = text; return }
     }
-    let looks = bt_looks(config_path)
-    if bt_look_meant(looks.view_of(), named, true) is .Some(i) { cfg.theme_colors = looks[i].sheet.clone() }
+    scan.catalog(config_path)
+    if bt_look_meant(scan.looks.view_of(), named, true) is .Some(i) { cfg.theme_colors = scan.looks[i].sheet.clone() }
 }
 
 priv fn bt_custom_themes(config_path: str) -> Vec<str> needs { std.sys.Fs } {

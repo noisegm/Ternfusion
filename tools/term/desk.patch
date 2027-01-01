@@ -6962,16 +6962,17 @@ index dc0518c..2b13ff5 100644
      if bt_find_win_idx(app.wins.view_of(), first_id) is .Some(wi) {
          if app.initial_cmd.len() > 0u64 && app.wins[wi].model.panes.len() > 0u64 {
              app.initial_cmd_mux_id = app.wins[wi].model.panes[0u64].mux_id
-@@ -6063,7 +7084,26 @@ priv fn bt_run_app_inner(
+@@ -6063,7 +7084,27 @@ priv fn bt_run_app_inner(
      bt_sync_hotkey(mut app, mux, now0)
      while !app.quitting && app.wins.len() > 0u64 {
          app.quit_prompted_this_tick = false
 +        bt_end_kept(mut app)
          let now_ns: u64 = std.sys.Clock.now()
 +        bt_ctl_listen(mut app)
-+        bt_ctl_serve(mut app, mux, now_ns)
++        let scan = BtThemeScan {}
++        bt_ctl_serve(mut app, mux, now_ns, mut scan)
 +        bt_host_tick(mut app, now_ns)
-+        bt_apply_pane_themes(mut app, now_ns >= app.extra.next_ns)
++        bt_apply_pane_themes(mut app, now_ns >= app.extra.next_ns, mut scan)
 +        bt_plugin_tick(mut app, mux, now_ns)
 +        bt_web_tick(mut app, mux, now_ns)
 +        bt_tmux_watch(mut app, mux, now_ns)
@@ -6984,12 +6985,12 @@ index dc0518c..2b13ff5 100644
 +            app.extra.next_ns = now_ns.saturating_add(500_000_000u64)
 +            bt_write_state(mut app)
 +            bt_refresh_widgets(mut app)
-+            bt_looks_poll(mut app)
++            bt_looks_poll(mut app, mut scan)
 +        }
          let mux_events: Vec<BtMuxEvent> = match mux {
              .Active { shared, waker } => bt_mux_drain_events(shared, waker),
              .None => Vec.new<BtMuxEvent>(),
-@@ -6071,16 +7111,21 @@ priv fn bt_run_app_inner(
+@@ -6071,16 +7112,21 @@ priv fn bt_run_app_inner(
          if app.inline_locals.len() > 0u64 {
              bt_poll_inline_locals(mut app, now_ns, mut mux_events)
          }
@@ -7013,7 +7014,7 @@ index dc0518c..2b13ff5 100644
          let ev_now_ns: u64 = std.sys.Clock.now()
          for pair in move polled {
              let (wid, evs) = move pair
-@@ -6120,7 +7165,35 @@ priv fn bt_run_app_inner(
+@@ -6120,7 +7166,35 @@ priv fn bt_run_app_inner(
          if app.quitting || app.wins.len() == 0u64 {
              break
          }
@@ -7049,7 +7050,7 @@ index dc0518c..2b13ff5 100644
          if !app.cfg_store.path.is_empty() && dm_elapsed_ns(app.last_cfg_poll_ns, post_ns) >= bt_CONFIG_POLL_NS {
              app.last_cfg_poll_ns = post_ns
              let target_id: u64 = if app.focused_win_id != 0u64 { app.focused_win_id } else { app.wins[0u64].model.win_id }
-@@ -6137,13 +7210,24 @@ priv fn bt_run_app_inner(
+@@ -6137,13 +7211,24 @@ priv fn bt_run_app_inner(
          }
          for wid in move win_ids {
              if bt_find_win_idx(app.wins.view_of(), wid) is .Some(idx) {
@@ -7074,7 +7075,7 @@ index dc0518c..2b13ff5 100644
      dm_finish_cmd_exit_code(true, app.initial_cmd_exit_code)
  }
  
-@@ -6168,11 +7252,20 @@ priv fn bt_consume_app(move app: BtApp) needs { ui.WindowHost, pty.PtySys, std.o
+@@ -6168,11 +7253,20 @@ priv fn bt_consume_app(move app: BtApp) needs { ui.WindowHost, pty.PtySys, std.o
      }
  }
  
@@ -7097,7 +7098,7 @@ index dc0518c..2b13ff5 100644
      let platform: ui.terminal.HostPlatform = ui.terminal.HostPlatform.current()
      let home: str = match std.sys.Env.var_non_empty("HOME") {
          .Some(h) => h,
-@@ -6203,14 +7296,24 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
+@@ -6203,14 +7297,24 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
      } else {
          .None
      }
@@ -7124,7 +7125,7 @@ index dc0518c..2b13ff5 100644
      }
      let app: BtApp = BtApp {
          is_demo,
-@@ -6230,13 +7333,18 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
+@@ -6230,13 +7334,18 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
          wins: Vec.new<BtWin>(),
          hotkey_raw: "",
          inline_locals: Vec.new<BtInlineLocal>(),
@@ -7144,7 +7145,7 @@ index dc0518c..2b13ff5 100644
          let setup: Option<(std.sys.Poller, std.sys.Waker)> = try {
              let poller: std.sys.Poller = std.sys.Poll.open()?
              let waker_res: Result<std.sys.Waker, std.sys.IoError> = try {
-@@ -6288,7 +7396,7 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
+@@ -6288,7 +7397,7 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
  }
  
  priv fn dm_run(parsed: DmArgs) -> u8
@@ -7153,7 +7154,7 @@ index dc0518c..2b13ff5 100644
  {
      if parsed.error is .Some(msg) {
          dm_write_stderr(std.text.concat("bterm: ", std.text.concat(msg, "\n")))
-@@ -6310,6 +7418,18 @@ priv fn dm_run(parsed: DmArgs) -> u8
+@@ -6310,6 +7419,18 @@ priv fn dm_run(parsed: DmArgs) -> u8
  
  /// Executable entry point (`blood build --dev bterm.main -o /tmp/bterm`).
  pub fn main() -> u8 {
@@ -7172,7 +7173,7 @@ index dc0518c..2b13ff5 100644
      provide {
          std.sys.SystemEnv,
          std.sys.FsSys,
-@@ -6318,6 +7438,7 @@ pub fn main() -> u8 {
+@@ -6318,6 +7439,7 @@ pub fn main() -> u8 {
          std.sys.SystemProcess,
          std.sys.Clock.Live,
          std.sys.Net.Live,
@@ -7180,7 +7181,7 @@ index dc0518c..2b13ff5 100644
          std.sys.Poll.Live,
          std.sys.Random.Live,
          std.sys.TlsRoots.Live,
-@@ -6327,7 +7448,9 @@ pub fn main() -> u8 {
+@@ -6327,7 +7449,9 @@ pub fn main() -> u8 {
          ui.terminal.KittyTransferSys,
          ui.WindowHost,
          ui.desktop.DesktopSys,

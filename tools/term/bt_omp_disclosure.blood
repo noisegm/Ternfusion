@@ -2,6 +2,7 @@ namespace bterm
 
 /// Tern grows the tool body for 300 ms independently of its header turn.
 /// Keep the interpolated height in the layout used by hit testing and scroll.
+@derive(std.Eq)
 priv struct BtDisclosure {
     // A collapse may fit the tail only at its final size. Let an explicit
     // scroll override this temporary anchor during the closing frames.

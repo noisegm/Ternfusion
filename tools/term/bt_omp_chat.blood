@@ -2,7 +2,7 @@ namespace bterm
 
 /// The dock carries the active omp transcript. Ordinary agents still use
 /// the terminal projection. Approvals and alternate screens stay interactive.
-@derive(std.Json)
+@derive(std.Json, std.Eq)
 priv struct BtOmpEvent {
     pace: u64 = 80, kind: str = "", id: str = "", title: str = "", text: str = "", state: str = "", ms: u64 = 0,
     images: Vec<str> = [], image_cols: u64 = 100, image_rows: u64 = 20,
@@ -20,7 +20,15 @@ priv struct BtOmpRow {
     gutter: str = "", fade: bool = false, preview_dim: bool = false, inline_expand: bool = false, eval_code: bool = false,
     thought_rail: bool = true, thought: Option<BtThoughtLine> = .None
 }
+/// A pane remembers one text layout while scrolling. The visible page and
+/// the editor are always computed from the current scroll anchor and draft.
+priv struct BtScrollLayout {
+    style: str, cols: u64, slots: u64, folds: BtOmpFolds,
+    events: Vec<BtOmpEvent>, rows: Vec<BtOmpRow>
+}
+
 priv struct BtOmpChat {
+    reused: bool = false,
     style: str = "reader",
     thread_top: f32 = 0.0,
     editor: BtOmp, box: BtOmpLayout, busy: bool, progress: str = "", elapsed: u64 = 0, rows: Vec<BtOmpRow> = [], start: u64 = 0, end: u64 = 0, tail: u64 = 0, thinking_visible: bool = false
@@ -101,7 +109,39 @@ priv fn bt_omp_chat_width(w: f32, style: str = "reader") -> f32 {
     std.f32.min(880.0, w - 48.0)
 }
 
-priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<BtOmpFolds> = .None, scroll: Option<BtOmpAnchor> = .None, style: str = "reader", reduced: bool = false, session: Option<BtOmp> = .None) -> Option<BtOmpChat> {
+priv fn bt_chat_cols(w: f32, style: str) -> u64 {
+    ((bt_omp_chat_width(w, style) - 40.0) / 8.5).to_u64()
+}
+
+priv fn bt_scroll_layout(chat: BtOmpChat, cols: u64, folds: BtOmpFolds) -> Option<BtScrollLayout> {
+    if chat.editor.events.is_empty() || !folds.disclosure.id.is_empty() { return .None }
+    for e in chat.editor.events { if !e.images.is_empty() { return .None } }
+    .Some(BtScrollLayout { style: chat.style.clone(), cols, slots: bt_prompt_slots(chat), folds: folds.clone(),
+        events: chat.editor.events.clone(), rows: chat.rows.clone() })
+}
+
+priv fn bt_chat_rows(mut chat: BtOmpChat, cols: u64, folds: BtOmpFolds, layout: Option<BtScrollLayout>) {
+    if layout is .Some(old) && old.cols == cols && old.style == chat.style && old.slots == bt_prompt_slots(chat)
+        && old.folds == folds && old.events == chat.editor.events {
+        chat.rows = old.rows.clone()
+        chat.reused = true
+        return
+    }
+    if chat.style == "console" {
+        bt_console_rows(mut chat.rows, chat.editor.events, cols, folds)
+    } else {
+        let choices = folds.clone()
+        choices.mcp_files = chat.style == "reader" && chat.editor.dock
+        bt_event_rows(mut chat.rows, chat.editor.events, cols, choices)
+    }
+    let image_room = std.f32.max(20.0, chat.box.top - 60.0 - bt_thread_call_space(chat))
+    for i in 0u64..chat.rows.len() {
+        if chat.rows[i].picture is .Some(_) { chat.rows[i].height = std.f32.min(chat.rows[i].height, image_room) }
+    }
+    bt_nav_prompts(mut chat)
+}
+
+priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<BtOmpFolds> = .None, scroll: Option<BtOmpAnchor> = .None, style: str = "reader", reduced: bool = false, session: Option<BtOmp> = .None, layout: Option<BtScrollLayout> = .None) -> Option<BtOmpChat> {
     if term.is_alt_screen() { return .None }
     let editor = BtOmp {}
     let busy = false
@@ -125,20 +165,10 @@ priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<B
     box.top = h - 108.0 - box.rise
     if reduced { editor.pace = 0 }
     let chat = BtOmpChat { editor, box, busy, style: style.clone() }
-    let cols = ((bt_omp_chat_width(w, chat.style) - 40.0) / 8.5).to_u64()
+    let cols = bt_chat_cols(w, chat.style)
     if !chat.editor.events.is_empty() {
         for i in 0u64..chat.editor.events.len() { chat.editor.events[i].pace = chat.editor.pace }
-        if style == "console" {
-            bt_console_rows(mut chat.rows, chat.editor.events, cols, folds ?? BtOmpFolds {})
-        } else {
-            let choices = folds ?? BtOmpFolds {}
-            choices.mcp_files = style == "reader" && chat.editor.dock
-            bt_event_rows(mut chat.rows, chat.editor.events, cols, choices)
-        }
-        let image_room = std.f32.max(20.0, chat.box.top - 60.0 - bt_thread_call_space(chat))
-        for i in 0u64..chat.rows.len() {
-            if chat.rows[i].picture is .Some(_) { chat.rows[i].height = std.f32.min(chat.rows[i].height, image_room) }
-        }
+        bt_chat_rows(mut chat, cols, folds ?? BtOmpFolds {}, layout)
         if busy {
             for event in chat.editor.events {
                 if event.state != "running" { continue }
@@ -182,7 +212,6 @@ priv fn bt_omp_chat(term: vt.Terminal, bar: str, w: f32, h: f32, folds: Option<B
         }
     }
     if chat.rows.is_empty() && !chat.editor.dock { return .None }
-    if !chat.editor.events.is_empty() { bt_nav_prompts(mut chat) }
     let position = bt_nav_resolve(chat, scroll)
     bt_omp_page(mut chat, position)
     if folds is .Some(f) { bt_disclosure_page(mut chat, scroll, f.disclosure) }

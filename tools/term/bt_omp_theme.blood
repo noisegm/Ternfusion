@@ -123,9 +123,10 @@ priv fn bt_omp_sheet(source: str, light: bool) -> Option<str> {
     .Some(text)
 }
 
-priv fn bt_omp_theme(config_path: str, light: bool) -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn BtThemeScan.omp_sheet(mut scan: BtThemeScan, config_path: str, light: bool) -> str needs { std.sys.Env, std.sys.Fs } {
     let dir = bt_omp_home() ?? return ""
-    let source = bt_omp_settings()
+    scan.settings()
+    let source = scan.source ?? ""
     let side: str = if light { "light" } else { "dark" }
     let name = bt_omp_look(source, side)
     // The two that omp has when nothing is chosen.
@@ -163,12 +164,12 @@ priv fn bt_omp_says_light(cfg: BtConfig) -> bool {
 }
 
 /// Keeps up with the system's appearance, omp's choice and the theme files.
-priv fn bt_follow_omp(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.Log } {
+priv fn bt_follow_omp(mut app: BtApp, mux: view BtMux, now_ns: u64, mut scan: BtThemeScan) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.Log } {
     if app.extra.previewing { return }
     let named = bt_appearance(app.cfg.theme) is .Some(_)
     if !named && !bt_follows_omp(app.cfg.theme.trim()) { return }
     app.cfg.system_light = bt_omp_light()
-    let sheet = if named { bt_appearance_sheet(app.cfg, app.cfg_store.path) } else { bt_omp_theme(app.cfg_store.path, bt_omp_says_light(app.cfg)) }
+    let sheet = if named { scan.appearance(app.cfg, app.cfg_store.path) } else { scan.omp_sheet(app.cfg_store.path, bt_omp_says_light(app.cfg)) }
     if sheet == app.cfg.theme_colors { return }
     app.cfg.theme_colors = sheet
     bt_apply_config_all(mut app, mux, now_ns, false)

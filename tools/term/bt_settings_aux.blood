@@ -1,39 +1,5 @@
 namespace bterm
 
-/// Keep these fields and defaults in sync with tools/look/settings.blood.
-@derive(std.Json)
-priv struct LookPrefs {
-    show_hidden: bool = false,
-    line_numbers: str = "absolute",
-    markdown_rendered: bool = true,
-    wrap_code: bool = false,
-    wrap_text: bool = false,
-    db_rows: u64 = 500,
-    db_foreign: bool = false,
-    db_null: str = "",
-    notebook_python: str = "",
-    notebook_stop: bool = true,
-    notebook_lines: bool = false,
-    notebook_timing: bool = false,
-    editor_keys: Vec<str> = [],
-    editor_lsp: bool = true,
-    git_prune: bool = false,
-    git_ff: bool = true,
-    git_commits: u64 = 200,
-    git_author: bool = true,
-    git_date: bool = true,
-    git_sha: bool = true,
-    db_wrap: bool = false,
-    notebook_format: str = "png",
-    carly_agent: str = "code",
-    carly_model: str = "",
-}
-
-priv fn look_prefs_path() -> str needs { std.sys.Env } {
-    let root = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? std.path.join(std.sys.Env.var("HOME") ?? "", ".config")
-    std.path.join(root, "look/terminal.json")
-}
-
 priv struct BtToolPrefs {
     look: LookPrefs = LookPrefs {},
     agent: Vec<(str, str)> = [],

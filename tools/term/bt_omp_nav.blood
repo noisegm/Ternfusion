@@ -3,8 +3,9 @@ namespace bterm
 /// The first visible place in the conversation: an event and how many letters
 /// of it lie above. Letters, unlike lines, keep their place when a new width
 /// wraps the text again. `line` counts the rows without text just above.
+@derive(std.Eq)
 priv struct BtOmpAnchor { source: u64, letters: u64 = 0, line: u64, top: f32 = 0.0 }
-priv struct BtOmpWheel { precise: i64 = 0, discrete: i64 = 0 }
+priv struct BtOmpWheel { precise: i64 = 0, discrete: i64 = 0, layout: Option<BtScrollLayout> = .None }
 
 /// Blanks are left out, since wrapping drops them at a line's end.
 priv fn bt_row_letters(row: BtOmpRow) -> u64 {
