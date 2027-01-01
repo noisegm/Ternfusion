@@ -50,3 +50,13 @@ fn issue_chat() needs { std.sys.Host } {
 test "issues and tasks open in a terminal, and their words are never run" { provide { std.sys.Host } { issue_chat() } }
 
 test "a word for the shell stays one word" { assert desk.quoted("a'b c") == "'a'\\''b c'" }
+
+test "report timeouts name the program even with environment overrides" {
+    provide { std.sys.Host } {
+        let s = desk.site()
+        s.repo = "."
+        let result = try s.ask(["/bin/sleep", "5"], 2, ["HSM_DESK_ROWS=1"])
+        let .Err(e) = result else { assert false; return }
+        assert e.why == "sleep did not answer in 2 seconds"
+    }
+}

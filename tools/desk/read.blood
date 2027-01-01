@@ -49,9 +49,10 @@ pub fn site() -> Site needs { Desk } {
 }
 
 /// What a command printed. Fails with one line that says why it did not work.
-pub fn Site.ask(s: Site, words: [str], seconds: u64) -> std.sys.Output needs { Desk } fails { Failed } {
+pub fn Site.ask(s: Site, words: [str], seconds: u64, env: [str] = []) -> std.sys.Output needs { Desk } fails { Failed } {
     let cmd = std.sys.command("/usr/bin/env")
     for a in ["PATH=${std.path.parent(s.node) ?? "/usr/bin"}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "NO_COLOR=1", "RUST_LOG=error"] { std.sys.arg(mut cmd, a) }
+    for assignment in env { std.sys.arg(mut cmd, assignment) }
     for w in words { std.sys.arg(mut cmd, w) }
     std.sys.in_dir(mut cmd, s.repo)
     cmd.timeout_ns = seconds * 1_000_000_000
@@ -132,7 +133,7 @@ pub fn Site.today(s: Site, mut b: Board) needs { Desk } {
 }
 
 priv fn Site.today_snapshot(s: Site, mut b: Board) -> Option<Vec<Issue>> needs { Desk } {
-    let went = try { decoded<Today>(worked(s.ask(["HSM_DESK_ROWS=1", "HSM_COMPANY_OS_BR=${s.beads}", s.node.clone(), "${s.repo}/scripts/company-os-today.mjs", "--json"], 60)?, "The Today report")?, "The Today report")? }
+    let went = try { decoded<Today>(worked(s.ask([s.node.clone(), "${s.repo}/scripts/company-os-today.mjs", "--json"], 60, ["HSM_DESK_ROWS=1", "HSM_COMPANY_OS_BR=${s.beads}"])?, "The Today report")?, "The Today report")? }
     match went {
         .Err(e) => {
             b.headline = "The Today report could not be read"
