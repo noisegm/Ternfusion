@@ -242,17 +242,17 @@ priv struct BtThemeScan {
     source: Option<str> = .None,
 }
 
-priv fn BtThemeScan.settings(mut scan: BtThemeScan) needs { std.sys.Env, std.sys.Fs } {
+priv fn bt_scan_settings(mut scan: BtThemeScan) needs { std.sys.Env, std.sys.Fs } {
     if scan.source is .None { scan.source = .Some(bt_omp_settings()) }
 }
 
-priv fn BtThemeScan.catalog(mut scan: BtThemeScan, path: str) needs { std.sys.Env, std.sys.Fs } {
+priv fn bt_scan_catalog(mut scan: BtThemeScan, path: str) needs { std.sys.Env, std.sys.Fs } {
     if scan.looks.is_empty() { scan.looks = bt_looks(path) }
-    scan.settings()
+    bt_scan_settings(mut scan)
 }
 
-priv fn BtThemeScan.appearance(mut scan: BtThemeScan, cfg: BtConfig, path: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    scan.catalog(path)
+priv fn bt_scan_appearance(mut scan: BtThemeScan, cfg: BtConfig, path: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    bt_scan_catalog(mut scan, path)
     let index = bt_look_kept(scan.looks.view_of(), cfg, scan.source ?? "", bt_wants_dark(cfg))
     scan.looks[index].sheet.clone()
 }
@@ -327,7 +327,7 @@ priv fn bt_looks_poll(mut app: BtApp, mut scan: BtThemeScan) needs { std.sys.Env
     for wi in 0u64..app.wins.len() {
         let picking = app.wins[wi].model.overlay is .Palette { .. }
         if !picking && !(app.wins[wi].model.overlay is .Settings { .. }) { continue }
-        scan.catalog(app.cfg_store.path)
+        bt_scan_catalog(mut scan, app.cfg_store.path)
         if !bt_looks_give(mut app.wins[wi].model, scan.looks, app.cfg, scan.source ?? "") || !picking { continue }
         let at = match app.wins[wi].model.overlay { .Palette { selected, .. } => selected, _ => 0u64 }
         let themes = bt_in_theme_picker(app.wins[wi].model)
