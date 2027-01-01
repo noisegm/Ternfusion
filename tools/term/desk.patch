@@ -79,7 +79,7 @@ index 70fc8f3..2a44076 100644
          show_version,
          error,
 diff --git a/chrome.blood b/chrome.blood
-index 5e60141..12ba890 100644
+index 5e60141..889f8e5 100644
 --- a/chrome.blood
 +++ b/chrome.blood
 @@ -3,9 +3,10 @@
@@ -571,16 +571,15 @@ index 5e60141..12ba890 100644
  priv fn ch_accent(pal: ChPalette, a: f32) -> ui.Color {
 -    ch_tone(pal, 0xF0525F, 0xC41E3A).with_alpha(a)
 +    ui.terminal.srgb_to_ui(pal.accent, a)
-+}
-+
+ }
+
 +/// The window behind the panes, a step darker than they are.
 +priv fn ch_ground(pal: ChPalette, a: f32) -> ui.Color {
 +    if !pal.themed && !pal.is_dark && pal.bg == bt_hex(0xFAFBFD) { return ui.Color.from_rgb(0xEEEEEE, a) }
 +    if !pal.themed && pal.is_dark && pal.bg == bt_hex(0x151820) { return ui.Color.from_rgb(0x11141B, a) }
 +    let ink: ui.Color = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
 +    ui.Color.with_alpha(ui.Color.over_srgb(ch_bg(pal, 1.0), ink, if pal.is_dark { 0.18 } else { 0.07 }), a)
- }
--
++}
 +
 +/// Keep the frame quiet. The top edge identifies the focused split.
 +priv fn ch_pane_style(pal: ChPalette, focused: bool, a: f32) -> ui.Style {
@@ -666,8 +665,7 @@ index 5e60141..12ba890 100644
  }
  
 @@ -614,7 +938,7 @@ priv fn ch_tone_wash(pal: ChPalette, tone: ChTone) -> ui.Color {
--
-+
+
  priv fn ch_text_style(mut v: ui.View<BtMsg>, ink: ui.Color, size: f32, face: u8) -> ui.StyleId {
      v.style(ui.Style {
 -        font: ui.Font.sized(size, face),
@@ -884,6 +882,17 @@ index 5e60141..12ba890 100644
          }
          v.col("bt_bar_bottom", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
              v.decorative()
+@@ -974,8 +1308,8 @@ priv fn bt_draw_tab_bar(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.Vie
+                     draw_progress_bar(mut v, "bt_bar_prog", progress_track(pal), progress_color(pal, prog.state), prog, m.win_w)
+                 }
+             }
+-            // Split dividers need an edge to land on; a single pane flows into the bar.
+-            let line = if shows_split(m) { divider_color(pal) } else { ui.Color.clear() }
++            // The pane frame supplies the top edge in the default themes.
++            let line = if pal.themed && shows_split(m) { divider_color(pal) } else { ui.Color.clear() }
+             v.rect("bt_bar_line", ui.Box {
+                 h: .Fixed { pt: HAIRLINE_PT }, style: v.style(ui.Style { bg: .Some(line) }),
+             })
 @@ -1117,17 +1451,37 @@ priv fn draw_tab_overflow_button(
  priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui.View<BtMsg>) {
      let tab_count = m.ws.tabs.len()
@@ -913,17 +922,17 @@ index 5e60141..12ba890 100644
 +        border_w: 1.0,
 +        radius: pal.look.radius,
 +        clip_children: true,
-     })
--    let lbl_active_st = ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM)
--    let lbl_idle_st = v.style(ui.Style {
--        color: .Some(ch_quiet(pal)), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
--        font: ui.Font.sized(12.5, ui.FACE_REGULAR), text_trim: .Cap,
++    })
 +    let lbl_active_st: ui.StyleId = v.style(ui.Style {
 +        color: .Some(match pal.look.on_color { .Some(c) => ui.terminal.srgb_to_ui(c, 1.0), .None => ch_fg(pal, 0.95) }),
 +        font: bt_omp_font(13.0, if pal.look.on_weight >= 600u64 { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }),
 +        text_align: .Some(.Left),
 +        text_trim: .Cap,
-+    })
+     })
+-    let lbl_active_st = ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM)
+-    let lbl_idle_st = v.style(ui.Style {
+-        color: .Some(ch_quiet(pal)), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
+-        font: ui.Font.sized(12.5, ui.FACE_REGULAR), text_trim: .Cap,
 +    let lbl_idle_st: ui.StyleId = v.style(ui.Style {
 +        color: .Some(match pal.look.color { .Some(c) => ui.terminal.srgb_to_ui(c, 1.0), .None => ch_fg(pal, 0.56) }),
 +        font: bt_omp_font(13.0, if pal.look.weight >= 600u64 { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }),
@@ -1047,7 +1056,7 @@ index 5e60141..12ba890 100644
                      }
                  }
                  if prog_opt is .Some(prog) {
-@@ -1227,16 +1625,16 @@ priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v:
+@@ -1227,16 +1625,19 @@ priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v:
      }
  }
  
@@ -1067,13 +1076,52 @@ index 5e60141..12ba890 100644
 -        })
 +        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 1.0, std.f32.max(0.0, width - 2.0), FOCUS_TICK_HEIGHT_PT), fill: color })
 +        for i in 0u64..7u64 {
-+            let fade = (7.0 - i.to_f32()) / 7.0
-+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 2.0 + i.to_f32(), std.f32.max(0.0, width - 2.0), 1.0), fill: ui.Color.with_alpha(color, 0.042 * fade * fade) })
++            let fade = (7.5 - i.to_f32()) / 7.5
++            let glow = if !pal.themed && pal.is_dark {
++                ui.Color.over_srgb(ch_bg(pal, 1.0), color, 0.14 * fade * fade)
++            } else { ui.Color.with_alpha(color, 0.042 * fade * fade) }
++            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 2.0 + i.to_f32(), std.f32.max(0.0, width - 2.0), 1.0), fill: glow })
 +        }
      }
  }
+
+@@ -1244,6 +1645,27 @@ priv fn missing_pane_style(mut v: ui.View<BtMsg>, m: BtWinModel, pal: ChPalette)
+     v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true })
+ }
  
-@@ -1268,37 +1666,56 @@ priv fn bt_draw_split_node(
++/// Split children inherit only the exterior corners of the window.
++priv fn ch_outer_corners() -> ui.CornerRadii {
++    let r = BT_PANE_RADIUS_PT
++    ui.CornerRadii { tl: r, tr: r, bl: r, br: r }
++}
++
++/// The default dark frame has a slight highlight above and shadow below.
++/// Paint just the straight segments so the rounded corners stay antialiased.
++priv fn ch_draw_bevel(mut v: ui.View<BtMsg>, w: f32, h: f32, r: ui.CornerRadii) {
++    if h < 2.0 || w < 2.0 * BT_PANE_RADIUS_PT { return }
++    v.col("bevel", ui.Box.fill()) { mut v =>
++        v.decorative()
++        let _ = v.paint_rect(ui.PaintRect {
++            at: ui.Rect.new(r.tl, 0.0, w - r.tl - r.tr, 1.0), fill: ui.Color.from_rgb(0x2F3239, 1.0),
++        })
++        let _ = v.paint_rect(ui.PaintRect {
++            at: ui.Rect.new(r.bl, h - 1.0, w - r.bl - r.br, 1.0), fill: ui.Color.from_rgb(0x2E3138, 1.0),
++        })
++    }
++}
++
+ /// `fallback_key` names the ground painted in place of a node that is missing or nested too deep.
+ /// It differs between the two sides of a split, which can both be missing.
+ priv fn bt_draw_split_node(
+@@ -1255,6 +1677,7 @@ priv fn bt_draw_split_node(
+     w_pt: f32,
+     h_pt: f32,
+     depth: u64,
++    corners: ui.CornerRadii,
+     mut v: ui.View<BtMsg>,
+ ) {
+     let w_sz: ui.Sizing = if depth == 0u64 { .Fill } else { .Fixed { pt: w_pt } }
+@@ -1268,37 +1691,61 @@ priv fn bt_draw_split_node(
      match nodes[node_idx] {
          LyNode.Leaf { pane } => {
              let found = bt_find_pane_idx(m.panes.view_of(), pane)
@@ -1084,7 +1132,9 @@ index 5e60141..12ba890 100644
 +            let pane_st = if found is .None {
 +                missing_pane_style(mut v, m, pal)
 +            } else {
-+                v.style(ch_pane_style(pal, bt_pane_has_keys(m, pane), bt_pane_alpha(m)))
++                let style = ch_pane_style(pal, bt_pane_has_keys(m, pane), bt_pane_alpha(m))
++                style.radii = .Some(corners)
++                v.style(style)
 +            }
 +            v.stack_ix(ly_pane_raw(pane), ui.Box { style: pane_st, w: w_sz, h: h_sz }) { mut v =>
 +                if found is .Some(_) {
@@ -1096,11 +1146,14 @@ index 5e60141..12ba890 100644
 +                    let shade = ui.Color.srgb(5u8, 8u8, 15u8, 1.0 - m.cfg.unfocused_split_opacity)
 +                    v.rect("inactive", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(shade) }) })
 +                    v.decorative()
++                }
++                if depth > 0u64 && m.is_focused && !m.desk_focused && !m.files.focused && pane == m.ws.tabs[m.ws.active].focused {
++                    draw_focus_tick(mut v, pal, w_pt)
                  }
 -                if depth > 0u64 && m.is_focused && pane == m.ws.tabs[m.ws.active].focused {
 -                    draw_focus_tick(mut v, pal)
-+                if depth > 0u64 && m.is_focused && !m.desk_focused && !m.files.focused && pane == m.ws.tabs[m.ws.active].focused {
-+                    draw_focus_tick(mut v, pal, w_pt)
++                if found is .Some(_) && !pal.themed && pal.is_dark {
++                    ch_draw_bevel(mut v, w_pt, h_pt, corners)
                  }
 +                bt_draw_grip(m, pal, pane, w_pt, h_pt, mut v)
              }
@@ -1115,14 +1168,16 @@ index 5e60141..12ba890 100644
                  SplitDir.Horizontal => {
                      let sp: LySpanSplit = ly_split_span(w_pt, ratio, div_px)
                      v.row_ix(split_key, ui.Box { style: clip_st, w: w_sz, h: h_sz }) { mut v =>
-                         bt_draw_split_node(m, pal, nodes, first, "missing_first", sp.first_len, h_pt, depth + 1u64, mut v)
+-                        bt_draw_split_node(m, pal, nodes, first, "missing_first", sp.first_len, h_pt, depth + 1u64, mut v)
 -                        v.rect("div", ui.Box { w: .Fixed { pt: sp.div_len }, h: .Fill, style: div_st })
 -                        v.decorative()
+-                        bt_draw_split_node(m, pal, nodes, second, "missing_second", sp.second_len, h_pt, depth + 1u64, mut v)
++                        bt_draw_split_node(m, pal, nodes, first, "missing_first", sp.first_len, h_pt, depth + 1u64, ui.CornerRadii { tl: corners.tl, bl: corners.bl }, mut v)
 +                        v.col("div", ui.Box { w: .Fixed { pt: sp.div_len }, h: .Fill, align: .Center }) { mut v =>
 +                            v.rect("line", ui.Box { w: .Fixed { pt: std.f32.min(sp.div_len, BT_DIVIDER_PT) }, h: .Fill, style: div_st })
 +                            v.decorative()
 +                        }
-                         bt_draw_split_node(m, pal, nodes, second, "missing_second", sp.second_len, h_pt, depth + 1u64, mut v)
++                        bt_draw_split_node(m, pal, nodes, second, "missing_second", sp.second_len, h_pt, depth + 1u64, ui.CornerRadii { tr: corners.tr, br: corners.br }, mut v)
                      }
                  }
                  SplitDir.Vertical => {
@@ -1135,16 +1190,16 @@ index 5e60141..12ba890 100644
 -                        v.rect("div", ui.Box { w: .Fill, h: .Fixed { pt: sp.div_len }, style: div_st })
 -                        v.decorative()
 -                        bt_draw_split_node(m, pal, nodes, second, "missing_second", w_pt, sp.second_len, depth + 1u64, mut v)
-+                        bt_draw_split_node(m, pal, nodes, first, "missing_first", w_pt, upper, depth + 1u64, mut v)
++                        bt_draw_split_node(m, pal, nodes, first, "missing_first", w_pt, upper, depth + 1u64, ui.CornerRadii { tl: corners.tl, tr: corners.tr }, mut v)
 +                        v.row("div", ui.Box { w: .Fill, h: .Fixed { pt: sp.div_len }, align: .Center }) { mut v =>
 +                            v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: std.f32.min(sp.div_len, BT_DIVIDER_PT) }, style: div_st })
 +                            v.decorative()
 +                        }
-+                        bt_draw_split_node(m, pal, nodes, second, "missing_second", w_pt, lower, depth + 1u64, mut v)
++                        bt_draw_split_node(m, pal, nodes, second, "missing_second", w_pt, lower, depth + 1u64, ui.CornerRadii { bl: corners.bl, br: corners.br }, mut v)
                      }
                  }
              }
-@@ -1319,29 +1736,52 @@ priv fn bt_draw_workspace(
+@@ -1319,29 +1766,52 @@ priv fn bt_draw_workspace(
          v.decorative()
          return
      }
@@ -1152,7 +1207,7 @@ index 5e60141..12ba890 100644
 +        v.stack("bt_front_stack", ui.Box.fill()) { mut v =>
 +            v.col("behind", ui.Box.fill()) { mut v =>
 +                v.decorative()
-+                bt_draw_split_node(m, pal, m.ws.tabs[active].nodes.view_of(), m.ws.tabs[active].root, "missing_root", avail_w, avail_h, 0u64, mut v)
++                bt_draw_split_node(m, pal, m.ws.tabs[active].nodes.view_of(), m.ws.tabs[active].root, "missing_root", avail_w, avail_h, 0u64, ch_outer_corners(), mut v)
 +            }
 +            bt_draw_front(m, pal, avail_w, avail_h, p, mut v)
 +        }
@@ -1214,7 +1269,16 @@ index 5e60141..12ba890 100644
                      }
                  }
              }
-@@ -1411,12 +1851,16 @@ priv fn ch_draw_toast_pill(
+@@ -1349,7 +1819,7 @@ priv fn bt_draw_workspace(
+         }
+     }
+     let nodes: [LyNode] = m.ws.tabs[active].nodes.view_of()
+-    bt_draw_split_node(m, pal, nodes, m.ws.tabs[active].root, "missing_root", avail_w, avail_h, 0u64, mut v)
++    bt_draw_split_node(m, pal, nodes, m.ws.tabs[active].root, "missing_root", avail_w, avail_h, 0u64, ch_outer_corners(), mut v)
+ }
+
+ priv fn ch_toast_tone(message: str) -> ChTone {
+@@ -1411,12 +1881,16 @@ priv fn ch_draw_toast_pill(
  
  priv fn bt_draw_toasts(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.View<BtMsg>) {
      let show_error = !m.config_error.is_empty() && !(m.overlay is BtOverlay.Settings { .. })
@@ -1232,7 +1296,7 @@ index 5e60141..12ba890 100644
          if show_error {
              ch_draw_toast_pill(mut v, "cfg_err", pal, .Error, m.config_error, width)
          }
-@@ -1494,13 +1938,31 @@ priv fn ch_command_symbol(action: BtAction) -> str {
+@@ -1494,13 +1968,31 @@ priv fn ch_command_symbol(action: BtAction) -> str {
          .OpenFind => "magnifyingglass",
          .ClearScrollback => "trash",
          .FontIncrease | .FontDecrease | .FontReset => "textformat.size",
@@ -1271,11 +1335,10 @@ index 5e60141..12ba890 100644
      let background = ui.terminal.srgb_to_ui(t.bg, 1.0)
      v.row("sw", ui.Box {
          w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, justify: .End,
-@@ -1550,13 +2012,11 @@ priv fn palette_step_height(entries: [BtPaletteEntry], filtered: [u64], i: u64,
+@@ -1550,13 +2042,11 @@ priv fn palette_step_height(entries: [BtPaletteEntry], filtered: [u64], i: u64,
      }
  }
--
-+
+
 -/// Tallest list of whole rows within `room`, never less than one row. A section gap and its
 -/// header add up to one row, so an overflowing list keeps this height wherever it scrolls.
 +/// Keep the palette height stable while section headers scroll by.
@@ -1286,10 +1349,9 @@ index 5e60141..12ba890 100644
 -    lead + rows.to_f32() * PALETTE_ROW_HEIGHT_PT
 +    std.f32.max(lead + PALETTE_ROW_HEIGHT_PT, room)
  }
--
-+
+
  /// Picks the rows to draw for a list with `room` points of height, filling up from the selected
-@@ -1599,26 +2059,124 @@ priv fn palette_window(
+@@ -1599,26 +2089,124 @@ priv fn palette_window(
  }
  
  priv fn palette_row_style(pal: ChPalette, selection: RowSelection) -> ui.Style {
@@ -1432,7 +1494,7 @@ index 5e60141..12ba890 100644
      }
  }
  
-@@ -1628,7 +2186,7 @@ priv fn draw_palette_header(mut v: ui.View<BtMsg>, pal: ChPalette, category: str
+@@ -1628,7 +2216,7 @@ priv fn draw_palette_header(mut v: ui.View<BtMsg>, pal: ChPalette, category: str
          h: .Fixed { pt: gap + PALETTE_HEADER_HEIGHT_PT }, align: .Center,
          pad: ui.Insets { left: 12.0, top: gap, right: 12.0, bottom: 0.0 },
      }) { mut v =>
@@ -1441,7 +1503,7 @@ index 5e60141..12ba890 100644
      }
  }
  
-@@ -1640,26 +2198,52 @@ priv fn ch_palette_row(
+@@ -1640,26 +2228,52 @@ priv fn ch_palette_row(
      rows: PaletteWindow,
      width: f32,
      is_mac: bool,
@@ -1504,7 +1566,7 @@ index 5e60141..12ba890 100644
          } else {
              v.text_box("title", entry.title, .Fill, .Hug, title_st)
          }
-@@ -1668,19 +2252,38 @@ priv fn ch_palette_row(
+@@ -1668,19 +2282,38 @@ priv fn ch_palette_row(
              v.text("cat", entry.category, ch_text_style(mut v, category_ink, 11.5, ui.FACE_REGULAR))
          }
          if !entry.shortcut.is_empty() && ((is_mac && width >= 310.0) || width >= 380.0) {
@@ -1548,7 +1610,7 @@ index 5e60141..12ba890 100644
          }
          v.row("field", ui.Box {
              gap: if query.is_empty() { 4.0 } else { 2.0 },
-@@ -1688,42 +2291,61 @@ priv fn ch_palette_search(mut v: ui.View<BtMsg>, pal: ChPalette, query: str, car
+@@ -1688,42 +2321,61 @@ priv fn ch_palette_search(mut v: ui.View<BtMsg>, pal: ChPalette, query: str, car
              style: v.style(ui.Style { clip_children: true }),
          }) { mut v =>
              if query.is_empty() {
@@ -1623,7 +1685,7 @@ index 5e60141..12ba890 100644
      let clean = ui.tokens.fit(ch_sanitize_title_bounded(query, 512u64), 32u64, .Right)
      if clean.is_empty() { "No matching commands" } else { "No matches for “${clean}”" }
  }
-@@ -1735,16 +2357,17 @@ priv fn bt_draw_palette(
+@@ -1735,16 +2387,17 @@ priv fn bt_draw_palette(
      selected: u64,
      mut v: ui.View<BtMsg>,
  ) {
@@ -1647,7 +1709,7 @@ index 5e60141..12ba890 100644
      let entries: [BtPaletteEntry] = m.palette_entries.view_of()
      let filtered: [u64] = m.palette_filtered.view_of()
      let grouping: PaletteGrouping = if query.is_empty() { .Grouped } else { .Flat }
-@@ -1753,27 +2376,35 @@ priv fn bt_draw_palette(
+@@ -1753,27 +2406,35 @@ priv fn bt_draw_palette(
      let list_h: f32 = if shown_count == 0u64 {
          std.f32.min(PALETTE_EMPTY_HEIGHT_PT, room + 2.0 * PALETTE_LIST_PADDING_PT)
      } else {
@@ -1691,7 +1753,7 @@ index 5e60141..12ba890 100644
                      v.col("pal_list", ui.Box {
                          h: .Fixed { pt: list_h }, pad: ui.Insets.all(PALETTE_LIST_PADDING_PT),
                          style: v.style(ui.Style { clip_children: true }),
-@@ -1792,13 +2423,13 @@ priv fn bt_draw_palette(
+@@ -1792,13 +2453,13 @@ priv fn bt_draw_palette(
                                          let gap: f32 = if i == rows.start { 0.0 } else { PALETTE_SECTION_GAP_PT }
                                          draw_palette_header(mut v, pal, entries[ei].category, i, gap)
                                      }
@@ -1708,16 +1770,14 @@ index 5e60141..12ba890 100644
                  }
              }
          }
-@@ -1807,13 +2438,13 @@ priv fn bt_draw_palette(
--
-+
+@@ -1807,13 +2468,13 @@ priv fn bt_draw_palette(
+
  priv fn ch_section_label(mut v: ui.View<BtMsg>, pal: ChPalette, title: str) {
      v.text_box("section", title, .Fill, .Fixed { pt: 16.0 },
 -        ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_SEMIBOLD))
 +        ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_MEDIUM))
  }
--
-+
+
  priv fn ch_group_box(mut v: ui.View<BtMsg>, pal: ChPalette) -> ui.Box {
      ui.Box {
          style: v.style(ui.Style {
@@ -1726,7 +1786,7 @@ index 5e60141..12ba890 100644
              border: .Some(ch_line(pal, if pal.is_dark { 0.15 } else { 0.09 })), border_w: 0.5,
              corners: .Squircle, radius: 14.0, clip_children: true,
          }),
-@@ -1835,11 +2466,11 @@ priv fn ch_row_box(sub: str = "") -> ui.Box {
+@@ -1835,11 +2496,11 @@ priv fn ch_row_box(sub: str = "") -> ui.Box {
  priv fn ch_row_labels(mut v: ui.View<BtMsg>, pal: ChPalette, label: str, sub: str) {
      v.col("labels", ui.Box.col(3.0)) { mut v =>
          v.text_box("label", label, .Fill, .Hug, v.style(ui.Style {
@@ -1740,7 +1800,7 @@ index 5e60141..12ba890 100644
              }))
          }
      }
-@@ -1853,7 +2484,7 @@ priv fn ch_settings_toggle(
+@@ -1853,7 +2514,7 @@ priv fn ch_settings_toggle(
      pal: ChPalette,
      label: str,
      on: bool,
@@ -1749,7 +1809,7 @@ index 5e60141..12ba890 100644
  ) {
      v.stack(key, ui.Box { h: .Fixed { pt: 44.0 } }) { mut v =>
          let owner = v.scope_id().child("action")
-@@ -1864,14 +2495,14 @@ priv fn ch_settings_toggle(
+@@ -1864,14 +2525,14 @@ priv fn ch_settings_toggle(
              text_trim: .Cap,
              pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 70.0, bottom: 0.0 },
          })
@@ -1766,7 +1826,7 @@ index 5e60141..12ba890 100644
              } else if pal.is_dark {
                  ch_white(0.06)
              } else {
-@@ -1904,8 +2535,8 @@ priv fn ch_settings_stepper(
+@@ -1904,8 +2565,8 @@ priv fn ch_settings_stepper(
      pal: ChPalette,
      label: str,
      value: str,
@@ -1777,7 +1837,7 @@ index 5e60141..12ba890 100644
      sub: str = "",
  ) {
      let pill = convex_pill_style(pal, ch_panel(pal))
-@@ -1925,19 +2556,19 @@ priv fn ch_settings_stepper(
+@@ -1925,19 +2586,19 @@ priv fn ch_settings_stepper(
              w: .Fixed { pt: 124.0 }, h: .Fixed { pt: 28.0 }, align: .Center,
              pad: ui.Insets.all(TRACK_PADDING_PT), style: v.style(concave_track_style(pal, sheet_well(pal))),
          }) { mut v =>
@@ -1801,7 +1861,7 @@ index 5e60141..12ba890 100644
          style: v.style(concave_track_style(pal, sheet_well(pal))),
      }
  }
-@@ -1950,13 +2581,14 @@ priv fn ch_segment_style(
+@@ -1950,13 +2611,14 @@ priv fn ch_segment_style(
      squircle_radius: Option<f32> = .None,
  ) -> ui.StyleId {
      let face: ui.Style = match selection {
@@ -1818,7 +1878,7 @@ index 5e60141..12ba890 100644
          color: .Some(if selection == .Selected { ch_ink(pal) } else { ch_quiet(pal) }),
          hover_color: .Some(ch_ink(pal)),
          pad: ui.Insets.zero(), text_trim: .Cap,
-@@ -1990,12 +2622,14 @@ priv fn ch_settings_cycle(
+@@ -1990,12 +2652,14 @@ priv fn ch_settings_cycle(
      label: str,
      current: str,
      next: str,
@@ -1835,7 +1895,7 @@ index 5e60141..12ba890 100644
              v.row("current", ui.Box {
                  h: .Fill, align: .Center, justify: .Center, style: ch_segment_style(mut v, pal, .Selected),
              }) { mut v =>
-@@ -2005,7 +2639,7 @@ priv fn ch_settings_cycle(
+@@ -2005,7 +2669,7 @@ priv fn ch_settings_cycle(
                  h: .Fill, align: .Center, justify: .Center, gap: 5.0,
                  style: ch_segment_style(mut v, pal, .Idle),
              }) { mut v =>
@@ -1844,7 +1904,7 @@ index 5e60141..12ba890 100644
                  v.describe(0u8, "${label}: ${current}. Change to ${next}")
                  ch_symbol(mut v, "arrow.right", 12.0, 10.0, ch_quiet(pal))
                  v.text("value", next, ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_MEDIUM))
-@@ -2067,18 +2701,16 @@ priv fn ch_settings_presets(m: BtWinModel, pal: ChPalette, kind: ChPreset, mut v
+@@ -2067,18 +2731,16 @@ priv fn ch_settings_presets(m: BtWinModel, pal: ChPalette, kind: ChPreset, mut v
      }
  }
  
@@ -1867,7 +1927,7 @@ index 5e60141..12ba890 100644
      appearance: ui.tokens.Theme,
      width: f32,
  ) {
-@@ -2087,64 +2719,48 @@ priv fn ch_theme_preview(
+@@ -2087,64 +2749,48 @@ priv fn ch_theme_preview(
          .Dark => ui.Color.over_srgb(background, ch_white(1.0), 0.12),
          .Light => ui.Color.over_srgb(background, shade(1.0), 0.14),
      }
@@ -1959,7 +2019,7 @@ index 5e60141..12ba890 100644
          }))
      }
  }
-@@ -2156,32 +2772,46 @@ priv fn bt_settings_appearance(
+@@ -2156,32 +2802,46 @@ priv fn bt_settings_appearance(
      height: f32,
      mut v: ui.View<BtMsg>,
  ) {
@@ -2025,7 +2085,7 @@ index 5e60141..12ba890 100644
          }
      }
      v.col("window", ui.Box.col(8.0)) { mut v =>
-@@ -2232,6 +2862,15 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2232,6 +2892,15 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
      v.col("display", ui.Box.col(8.0)) { mut v =>
          ch_section_label(mut v, pal, "Display")
          v.col("rows", ch_group_box(mut v, pal)) { mut v =>
@@ -2041,7 +2101,7 @@ index 5e60141..12ba890 100644
              ch_cursor_control(mut v, pal, m.cfg.cursor_blink)
          }
      }
-@@ -2266,13 +2905,6 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2266,13 +2935,6 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
  }
  
  priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
@@ -2055,7 +2115,7 @@ index 5e60141..12ba890 100644
      v.col("bell", ui.Box.col(8.0)) { mut v =>
          ch_section_label(mut v, pal, "Terminal bell")
          v.col("rows", ch_group_box(mut v, pal)) { mut v =>
-@@ -2281,14 +2913,14 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2281,14 +2943,14 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
              ch_settings_toggle(mut v, "bell_haptic", pal, "Haptic feedback", m.cfg.bell_haptic, .ToggleBellHaptic)
          }
      }
@@ -2075,7 +2135,7 @@ index 5e60141..12ba890 100644
              v.text_box("path", clean_cfg_path, .Fill, .Hug, v.style(ui.Style {
                  color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.5, ui.FACE_MONO),
              }))
-@@ -2296,54 +2928,67 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2296,54 +2958,67 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
      }
  }
  
@@ -2177,7 +2237,7 @@ index 5e60141..12ba890 100644
      }
  }
  
-@@ -2379,13 +3024,13 @@ priv fn ch_nav_item(
+@@ -2379,13 +3054,13 @@ priv fn ch_nav_item(
      let title = ch_settings_tab_label(tab)
      let selected = tab == current
      v.row(title, ui.Box {
@@ -2193,7 +2253,7 @@ index 5e60141..12ba890 100644
          ch_symbol(mut v, ch_nav_symbol(tab), 20.0, 14.0, icon_ink)
          if !compact {
              v.text("label", title, v.style(ui.Style {
-@@ -2402,7 +3047,7 @@ priv fn ch_config_action(
+@@ -2402,7 +3077,7 @@ priv fn ch_config_action(
      pal: ChPalette,
      label: str,
      symbol: str,
@@ -2202,7 +2262,7 @@ index 5e60141..12ba890 100644
      compact: bool,
  ) {
      v.row(label, ui.Box {
-@@ -2410,7 +3055,7 @@ priv fn ch_config_action(
+@@ -2410,7 +3085,7 @@ priv fn ch_config_action(
          gap: 9.0, justify: if compact { .Center } else { .Start },
          style: v.style(nav_row_style(pal, .Idle)),
      }) { mut v =>
@@ -2211,11 +2271,10 @@ index 5e60141..12ba890 100644
          v.describe(0u8, label)
          ch_symbol(mut v, symbol, 20.0, 13.0, ch_quiet(pal), true, .Some(ch_ink(pal)))
          if !compact {
-@@ -2422,39 +3067,16 @@ priv fn ch_config_action(
+@@ -2422,39 +3097,16 @@ priv fn ch_config_action(
      }
  }
--
-+
+
 -/// The app icon in miniature: a red drop beside a cursor bar on an obsidian tile.
 -priv fn draw_brand_mark(mut v: ui.View<BtMsg>) {
 -    let signal = ui.Color.from_rgb(0xF0525F, 1.0)
@@ -2252,13 +2311,12 @@ index 5e60141..12ba890 100644
 +        ch_symbol(mut v, "slider.horizontal.3", 18.0, 13.0, ch_or(pal, 0x11141A, 0xFFFFFF, ch_role(pal, .Bg4)))
      }
  }
--
-+
+
 -/// Glass panel floating inside the sheet, `width` points wide with an 8 pt margin around it.
  priv fn ch_settings_sidebar(
      m: BtWinModel,
      pal: ChPalette,
-@@ -2464,34 +3086,39 @@ priv fn ch_settings_sidebar(
+@@ -2464,34 +3116,39 @@ priv fn ch_settings_sidebar(
  ) {
      let compact = width < 160.0
      v.col("side", ui.Box {
@@ -2317,7 +2375,7 @@ index 5e60141..12ba890 100644
                  }
              }
              v.spacer("flex", .Fill, .Fill)
-@@ -2503,8 +3130,12 @@ priv fn ch_settings_sidebar(
+@@ -2503,8 +3160,12 @@ priv fn ch_settings_sidebar(
                  if m.has_ghostty {
                      ch_config_action(mut v, pal, "Import Ghostty", "arrow.down.doc.fill", .ImportGhostty, compact)
                  }
@@ -2332,9 +2390,8 @@ index 5e60141..12ba890 100644
              }
          }
      }
-@@ -2526,15 +3157,27 @@ priv fn ch_draw_settings_status_pill(m: BtWinModel, pal: ChPalette, mut v: ui.Vi
--
-+
+@@ -2526,15 +3187,27 @@ priv fn ch_draw_settings_status_pill(m: BtWinModel, pal: ChPalette, mut v: ui.Vi
+
  priv fn ch_settings_header(m: BtWinModel, pal: ChPalette, title: str, width: f32, mut v: ui.View<BtMsg>) {
      v.row("hdr", ui.Box {
 -        h: .Fixed { pt: 52.0 }, align: .Center, gap: 10.0,
@@ -2366,7 +2423,7 @@ index 5e60141..12ba890 100644
          }) { mut v =>
              v.on_click(BtMsg.CloseOverlay)
              v.describe(0u8, "Close Settings")
-@@ -2558,35 +3201,82 @@ priv fn ch_settings_error(mut v: ui.View<BtMsg>, pal: ChPalette, error: str) {
+@@ -2558,35 +3231,82 @@ priv fn ch_settings_error(mut v: ui.View<BtMsg>, pal: ChPalette, error: str) {
  }
  
  priv fn bt_draw_settings(m: BtWinModel, pal: ChPalette, tab: BtSettingsTab, mut v: ui.View<BtMsg>) {
@@ -2463,7 +2520,7 @@ index 5e60141..12ba890 100644
                                  .Keybindings => bt_settings_keybindings(m, pal, mut v),
                              }
                          }
-@@ -2611,7 +3301,7 @@ priv fn ch_confirm_detail(kind: BtConfirmKind, running_count: u64, title: str) -
+@@ -2611,7 +3331,7 @@ priv fn ch_confirm_detail(kind: BtConfirmKind, running_count: u64, title: str) -
              let preview = ch_truncate_utf8(clean, 96u64)
              "A terminal program wants to copy this text to your clipboard: “${preview}”"
          }
@@ -2472,7 +2529,7 @@ index 5e60141..12ba890 100644
              let name = ch_truncate_utf8(clean, CH_TAB_LABEL_CHARS)
              let location = if name.is_empty() { "" } else { " in “${name}”" }
              if running_count == 1 { return "This will end the running session${location}." }
-@@ -2626,8 +3316,9 @@ priv fn ch_confirm_button(mut v: ui.View<BtMsg>, pal: ChPalette, primary: bool)
+@@ -2626,8 +3346,9 @@ priv fn ch_confirm_button(mut v: ui.View<BtMsg>, pal: ChPalette, primary: bool)
      let face: ui.Style = if primary {
          ui.Style {
              corners: .Capsule, glass: .Pill,
@@ -2484,7 +2541,7 @@ index 5e60141..12ba890 100644
              border: .Some(ui.Color.from_rgb(0xFFC2CA, 0.16)),
              glass_rim: .Some(ui.GlassRim {
                  width: 0.75, glow_spread: 10.0, glow: 0.05, prism: 0.0, sheen: 0.0, corner: 0.0, wash: 0.03,
-@@ -2653,6 +3344,7 @@ priv fn bt_draw_confirm(
+@@ -2653,6 +3374,7 @@ priv fn bt_draw_confirm(
  ) {
      let heading: str = match kind {
          .ClosePane(_) => "Close pane?",
@@ -2492,7 +2549,7 @@ index 5e60141..12ba890 100644
          .CloseTab(_) => "Close tab?",
          .CloseWindow => "Close window?",
          .QuitApp => "Quit Blood Terminal?",
-@@ -2664,10 +3356,11 @@ priv fn bt_draw_confirm(
+@@ -2664,10 +3386,11 @@ priv fn bt_draw_confirm(
          .ImportGhostty => "Replace",
          .ClipboardWrite => "Allow",
          .ClosePane(_) | .CloseTab(_) | .CloseWindow => "Close",
@@ -2505,7 +2562,7 @@ index 5e60141..12ba890 100644
          .ImportGhostty => ("arrow.down.doc.fill", ChTone.Info),
          .ClipboardWrite => ("doc.on.clipboard", ChTone.Info),
      }
-@@ -2715,42 +3408,72 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
+@@ -2715,42 +3438,72 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
          fg: m.theme.fg,
          is_dark: m.is_dark,
          focused: m.is_focused,
@@ -2595,7 +2652,7 @@ index 5e60141..12ba890 100644
              .None => {}
              .Palette { query, selected } => bt_draw_palette(m, pal, query, selected, mut v),
 diff --git a/chrome_tests.blood b/chrome_tests.blood
-index 918b2c3..a65e583 100644
+index 918b2c3..6feee6a 100644
 --- a/chrome_tests.blood
 +++ b/chrome_tests.blood
 @@ -4,6 +4,7 @@ namespace bterm
@@ -2658,14 +2715,12 @@ index 918b2c3..a65e583 100644
      assert detail.contains("custom-target.toml.bak")
 -    assert CH_PALETTE_MAX_ROWS >= 128u64
  }
--
-+
+
  priv fn cht_render_a11y(m: BtWinModel) -> (Vec<ui.engine.A11yNode>, str) {
 @@ -289,11 +295,11 @@ test "chrome unified sanitizer strips bidi marks, trims after clamp, and keeps m
      assert ch_confirm_detail(.ClipboardWrite, 0u64, cjk).contains("(+more lines)")
  }
--
-+
+
 -test "chrome palette footer counts filtered hits instead of total catalog entries" {
 -    assert ch_fmt_palette_count(0u64, 0u64) == "0 commands"
 -    assert ch_fmt_palette_count(1u64, 1u64) == "1 command"
@@ -2676,8 +2731,7 @@ index 918b2c3..a65e583 100644
 +    assert ch_fmt_palette_count(1u64) == "1 command"
 +    assert ch_fmt_palette_count(2u64) == "2 commands"
 +    assert ch_fmt_palette_count(200u64) == "200 commands"
--
-+
+
      let m = cht_model()
      for i in 0u64..5u64 {
 @@ -339,13 +345,14 @@ test "chrome bar buttons expose accessible labels and long paths/errors keep tra
@@ -2764,8 +2818,7 @@ index 918b2c3..a65e583 100644
      }
      ticks
  }
--
-+
+
 -test "command palette button shows once in a wide bar and hides below the compact width" {
 +test "compact bar keeps New Tab and notifications while the wide bar also exposes Files" {
      let actions_id = ui.key("bt_root").child("bt_main").child("bt_bar_wrap").child("bt_bar").child("bt_bar_actions")
@@ -2811,8 +2864,7 @@ index 918b2c3..a65e583 100644
 +    assert actions.w == 2.0 * 30.0 + 2.0 * TRACK_PADDING_PT
 +    assert actions.x + actions.w <= m.win_w
  }
--
-+
+
  test "a window without a known width gives the tab track all but the drag gap" {
 @@ -807,7 +821,9 @@ test "a window without a known width gives the tab track all but the drag gap" {
      let _ = scene.step_with(m, mut shell, ui.OutlineText {}, bt_draw_window)
@@ -2840,8 +2892,7 @@ index 918b2c3..a65e583 100644
      assert grouped.contains("Split Right")
 -    assert grouped.contains("Run")
 +    assert grouped.contains("run")
--
-+
+
      m.overlay = .Palette { query: "split", selected: 0 }
      let (_, flat) = cht_render_a11y(m)
 @@ -909,7 +925,7 @@ test "palette shows section headers without a query and names an empty result" {
@@ -2851,8 +2902,7 @@ index 918b2c3..a65e583 100644
 -    assert !empty.contains("Run")
 +    assert !empty.contains("run")
  }
--
-+
+
  test "palette footer stays on screen at the minimum window height for empty, single and overflowing lists" {
 @@ -938,6 +954,7 @@ test "palette footer stays on screen at the minimum window height for empty, sin
  test "translucent windows paint the ground once in the bar and workspace and never on the root" {
@@ -2896,8 +2946,8 @@ index 918b2c3..a65e583 100644
      let .Some(second) = scene.rect_of(split_id.child("missing_second")) else { assert false; return }
 -    assert first == ui.Rect.new(0.0, 0.0, 400.0, m.win_h)
 -    assert second == ui.Rect.new(401.0, 0.0, 400.0, m.win_h)
-+    assert first == ui.Rect.new(0.0, BT_TABBAR_H_PT, 401.0, m.win_h - BT_TABBAR_H_PT)
-+    assert second == ui.Rect.new(402.0, BT_TABBAR_H_PT, 401.0, m.win_h - BT_TABBAR_H_PT)
++    assert first == ui.Rect.new(1.0, BT_TABBAR_H_PT, 400.0, m.win_h - BT_TABBAR_H_PT - 1.0)
++    assert second == ui.Rect.new(402.0, BT_TABBAR_H_PT, 400.0, m.win_h - BT_TABBAR_H_PT - 1.0)
      assert fill_alpha_at(shell, first) == 0.5
      assert fill_alpha_at(shell, second) == 0.5
  }
@@ -4463,7 +4513,7 @@ index 8bc8e69..b163aa7 100644
          if ly_find_pane_in_tab(ws.tabs[active], z_pane) is .Some(_) {
              panes.push(LyPaneRect { pane: z_pane, rect: safe_bounds })
 diff --git a/main.blood b/main.blood
-index dc0518c..1d1be8d 100644
+index dc0518c..2b13ff5 100644
 --- a/main.blood
 +++ b/main.blood
 @@ -1373,7 +1373,7 @@ priv fn dm_run_single(parsed: DmArgs) -> u8
@@ -6580,6 +6630,15 @@ index dc0518c..1d1be8d 100644
          }
          win.last_present_ns = now_ns
          win.has_presented = true
+@@ -5671,7 +6545,7 @@ priv fn bt_poll_inline_locals(
+             }
+             app.rx_buf.clear()
+             let reads: u64 = 0u64
+-            while reads < dm_POSIX_RETRY_READS && app.rx_buf.len() < dm_LOCAL_RX_CAP {
++            while reads < 64u64 && app.rx_buf.len() < dm_LOCAL_RX_CAP {
+                 let status: ui.terminal.PollRead = try {
+                     app.inline_locals[i].local.poll_read(mut app.rx_buf)?
+                 } catch {
 @@ -5735,12 +6609,44 @@ priv fn bt_poll_inline_locals(
      }
  }
@@ -6952,7 +7011,7 @@ index dc0518c..1d1be8d 100644
 +        bt_poll_all_windows(mut app, mux, wait_ms, mut polled)
 +        // With no surface there is nothing to wait on. Nothing is drawn either, so
 +        // a window stays in want of a frame and `wait_ms` is 0: that is no work.
-+        if app.extra.hostless && !printed { std.sys.Clock.sleep(std.time.millis(if app.inline_locals.len() > 0u64 { 4i64 } else { 20i64 })) }
++        if app.extra.hostless && !printed { std.sys.Clock.sleep(std.time.millis(if app.inline_locals.len() > 0u64 || !(mux is .None) { 4i64 } else { 20i64 })) }
          let ev_now_ns: u64 = std.sys.Clock.now()
          for pair in move polled {
              let (wid, evs) = move pair
@@ -7067,7 +7126,7 @@ index dc0518c..1d1be8d 100644
      }
      let app: BtApp = BtApp {
          is_demo,
-@@ -6230,12 +7333,17 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
+@@ -6230,13 +7333,18 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
          wins: Vec.new<BtWin>(),
          hotkey_raw: "",
          inline_locals: Vec.new<BtInlineLocal>(),
@@ -7079,12 +7138,14 @@ index dc0518c..1d1be8d 100644
          ),
          rx_buf: std.bytes.Bytes.with_capacity(dm_LOCAL_RX_CAP),
      }
+-    if !is_demo && !is_headless && std.os.target_os() < 2u8 && std.tasks.Tasks.width() > 1u64 {
 +    app.cfg.system_light = bt_omp_light()
 +    bt_load_theme(mut app.cfg, app.cfg_store.path)
 +    app.extra.hostless = parsed.headless && !is_shot
-     if !is_demo && !is_headless && std.os.target_os() < 2u8 && std.tasks.Tasks.width() > 1u64 {
++    if !is_demo && (!is_headless || app.extra.hostless) && std.os.target_os() < 2u8 && std.tasks.Tasks.width() > 1u64 {
          let setup: Option<(std.sys.Poller, std.sys.Waker)> = try {
              let poller: std.sys.Poller = std.sys.Poll.open()?
+             let waker_res: Result<std.sys.Waker, std.sys.IoError> = try {
 @@ -6288,7 +7396,7 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
  }
  

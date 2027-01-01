@@ -1,8 +1,8 @@
 --- a/hold.blood
 +++ b/hold.blood
 @@ -182,7 +182,9 @@
-                 .Some(f) if f.kind == ATTACH => {
                      if guest >= 0i32 { let _ = send(guest, TAKEN, []); leave(guest) }
+                     room_for_output(who)
                      resize(p, mut screen, size_of(f.body.view_of()))
 -                    let _ = send(who, OUTPUT, std.bytes.of_str(picture(mut screen, seen)).view_of())
 +                    let restored = picture(mut screen, seen)

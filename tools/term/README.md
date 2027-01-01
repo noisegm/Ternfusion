@@ -618,6 +618,24 @@ Run these separately from the keep and look suites.
 
     node --test --test-concurrency=1 tools/term/*.test.mjs
 
+### Compare the macOS renderer with Tern
+
+With Tern 1.0.7, a built app and Python 3 with Pillow, run this from the
+repository root. Supply a new output directory.
+
+    python3 tools/term/compare_screens.py /Applications/Tern.app/Contents/MacOS/tern \
+        "tools/term/build/Blood Terminal.app/Contents/MacOS/bterm" screens
+
+This runs 19 dark and light scenarios in a small sample project. Each app
+gets a separate home. In `screens/results.json`, `different` counts every
+RGB pixel that differs between apps. `repeat` compares two runs of Tern to
+show how much the reference varies. No pixels are masked or discounted.
+A difference gives a nonzero exit status. Review the images before sharing
+them, especially if the machine name or a path is visible. The two live
+agent session comparisons need separate local recordings.
+
+### Linux test machine
+
 For a disposable Linux machine, use `bash tools/term/linux-test.sh`. It installs
 packages, installs checksum-verified wgpu-native under `/usr/local` and
 replaces system header symlinks. The runner shares the macOS
