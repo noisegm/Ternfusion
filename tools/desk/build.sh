@@ -15,13 +15,12 @@ else
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
 fi
-# The 0.0.23 Linux UI host emits .deplibs via assembly when graphics
-# headers are present. Use Terminal's explicit linking in a private copy.
+# Share Terminal's explicit Linux renderer dependencies in a private copy.
 if [[ -f /usr/include/wayland-client.h ]]; then
   source_repo=${BLOOD_SRC:-$HOME/src/blood}
-  rev=f3fc22cb0beab5bef698feaf274a7d472deb61af
+  rev=c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
   git -C "$source_repo" archive "$rev" ':(glob)pkg/ui/*.blood' ':(glob)pkg/ui/*.h' \
-    pkg/ui/{app,field,gpu,host,inspect,ios,kit,motion,routing,session,slab,text,window,linux} \
+    pkg/ui/{app,field,gpu,host,inspect,ios,kit,motion,rev,routing,session,slab,text,window,linux} \
     ':(glob)pkg/ui/mac/*.h' | tar -x -C "$work"
   mv "$work/pkg/ui" "$work/ui"
   mv "$work/ui/app" "$work/app"
@@ -30,7 +29,7 @@ if [[ -f /usr/include/wayland-client.h ]]; then
   cp ./*.blood "$work/desk/"
   grep -v '^ *toolchain:' package.blood > "$work/desk/package.blood"
   cd "$work"
-  echo 'Workspace { toolchain: "0.0.23", members: ["desk", "app"] }' > workspace.blood
+  echo 'Workspace { toolchain: "0.0.30", members: ["desk", "app"] }' > workspace.blood
   python3 "$here/../term/linux-ui.py"
   blood pkg lock
   if [[ $1 == --prepare ]]; then exit 0; fi

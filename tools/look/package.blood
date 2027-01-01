@@ -2,8 +2,8 @@
 Package {
     name: "look"
     version: "0.1.0"
-    toolchain: "0.0.23"
+    toolchain: "0.0.30"
     entry: "look.main"
-    deps: [Dep { name: "regex" }]
+    deps: [Dep { name: "regex", source: .Blood }]
     ffi: Ffi {}
 }

@@ -49,16 +49,15 @@ self-repair, and the Console log shortcut.
 ## Linux graphics build
 
 For a standalone window, set `BLOOD_SRC` to a Blood checkout containing
-`f3fc22cb0beab5bef698feaf274a7d472deb61af`. The default is
+`c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`. The default is
 `~/src/blood`. Install the Linux graphics development packages
 listed in [Terminal's Linux setup](../term/linux-test.sh), including
 Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. The renderer
 uses wgpu-native 29.0.1.1 and a Vulkan driver.
 
 With Wayland headers installed, `build.sh` copies the pinned host and app
-runner to a temporary workspace. Blood 0.0.23 rejects the upstream inline
-assembly for library names, so the generated manifest links the libraries
-explicitly. The source checkout and installed packages stay unchanged.
+runner to a temporary workspace. The generated manifest links the graphics
+libraries explicitly. The source checkout and installed packages stay unchanged.
 
 To separate dependency setup from offline tests, run the following from
 `tools/desk` with a new workspace directory outside the source tree.

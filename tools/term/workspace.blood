@@ -1,9 +1,8 @@
 Workspace {
-    toolchain: "0.0.26"
+    toolchain: "0.0.30"
     members: ["desk", "keep", "look", "regex", "term", "vt", "web", "widget"]
     grants: [
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }
     ]
 }

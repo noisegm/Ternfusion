@@ -12,7 +12,7 @@ def change(path, old, new):
 
 
 def local_batches(manifest, name, directory):
-    """Older manifests list upstream paths. Blood 0.0.26 discovers sources."""
+    """Older manifests list upstream paths. Blood 0.0.30 discovers sources."""
     text = manifest.read_text()
     head, batches, _ = text.partition("    batches:")
     if not batches:
@@ -24,8 +24,7 @@ def local_batches(manifest, name, directory):
 '''
 
 
-# Blood 0.0.26 disallows inline assembly. The upstream C headers use it
-# only to emit .deplibs records. Link the installed libraries explicitly.
+# Replace header-generated .deplibs records with explicit library names.
 ui = Path("ui")
 header = ui / "linux/ui_linux.h"
 change(header, "#if defined(__ELF__) && (defined(__clang__) || defined(__GNUC__))",

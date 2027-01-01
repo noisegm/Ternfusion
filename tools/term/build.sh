@@ -5,7 +5,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 source_repo=${BLOOD_SRC:-$HOME/src/blood}
-commit=5e39bf1df33b6f948a10ad29dc8060682bf0233d
+commit=c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
 # These patches are a fork of the 0.0.23 app, terminal widget and emulator.
 # Keep the fork base independent of the compiler and its library sources.
 fork_commit=f3fc22cb0beab5bef698feaf274a7d472deb61af
@@ -14,7 +14,7 @@ work=${HSM_TERM_WORK:-$here/build}
 bin=${INSTALL_DIR:-$HOME/.local/bin}
 case $work in /*) ;; *) work="$PWD/$work" ;; esac
 case $bin in /*) ;; *) bin="$PWD/$bin" ;; esac
-blood=${BLOOD_26:-$(command -v blood || echo "$HOME/.blood/bin/blood")}
+blood=${BLOOD_30:-$(command -v blood || echo "$HOME/.blood/bin/blood")}
 app="$work/Blood Terminal.app"
 prepare=no
 run_tests=no
@@ -74,13 +74,28 @@ rm -r "$work/pkg"
 (cd "$work/vt" && patch -s -F0 -p1 < "$here/vt.patch")
 cp "$here/vt.package" "$work/vt/package.blood"
 cp "$here"/*_tests.blood "$here"/bt_*.blood "$work/term/"
-# Blood reserves ui.*. Our widget is tview. In 0.0.26 motion is a separate package.
-for f in "$work"/widget/*.blood "$work"/term/*.blood; do sed -e 's/ui\.terminal/tview/g' -e 's/ui\.motion\./motion./g' "$f" >"$f.new" && mv "$f.new" "$f"; done
+# Blood reserves ui.*. Our widget is tview and motion is a separate package.
+# Avoid rewriting hundreds of unchanged files on external build volumes.
+python3 - "$work" <<'PY'
+from pathlib import Path
+import sys
+
+for member in ("widget", "term"):
+    for source in (Path(sys.argv[1]) / member).glob("*.blood"):
+        original = source.read_bytes()
+        updated = original.replace(b"ui.terminal", b"tview").replace(b"ui.motion.", b"motion.")
+        if source.name == "main_tests.blood":
+            # Blood 0.0.30 moved owned log records to the standard library.
+            updated = updated.replace(b"log.OwnedRecord", b"std.log.Record")
+            updated = updated.replace(b"log.OwnedValue.Str(", b".Str(")
+        if updated != original:
+            source.write_bytes(updated)
+PY
 cp "$here"/web/web.{blood,m} "$here/web/drop.m" "$here/web/limits_menu.h" "$here/web/pane_menu.h" "$here/web/pane_icons.h" "$here/web/limits_bridge.h" "$here/web/web_none.c" "$here/web/package.blood" "$work/web/"
 for p in desk keep look; do
   cp "$here/../$p"/*.blood "$work/$p/"
   # In a workspace the version is said once, here.
-  grep -v '^ *toolchain:' "$here/../$p/package.blood" > "$work/$p/package.blood"
+  sed -e '/^ *toolchain:/d' -e 's/name: "regex", source: .Blood/name: "regex"/' "$here/../$p/package.blood" > "$work/$p/package.blood"
 done
 # Only the bundled keeper uses our TSP-enabled vt. Standalone keep uses upstream vt.
 cp "$here/session/omp_session.blood" "$work/vt/"
@@ -91,7 +106,7 @@ for p in term keep widget; do
 done
 
 # Build the Linux GPU host from the same tag when wgpu-native is installed.
-# The distributed host emits inline assembly that the 0.0.26 compiler rejects.
+# Link the selected Linux renderer libraries explicitly in the local workspace.
 if [ "$(uname -s)" = Linux ] && [ -f /usr/local/include/webgpu/wgpu.h ]; then
   rm -rf "${work:?}/ui"
   git -C "$source_repo" archive "$commit" ':(glob)pkg/ui/*.blood' ':(glob)pkg/ui/*.h' \
@@ -104,7 +119,7 @@ if [ "$(uname -s)" = Linux ] && [ -f /usr/local/include/webgpu/wgpu.h ]; then
 fi
 cd "$work"
 # In the terminal's workspace, keep and look are libraries of bterm.
-# Blood 0.0.26 requires a separate root for each standalone host entry.
+# Blood 0.0.30 requires a separate root for each standalone host entry.
 helper_workspace() {
   local program=$1 dependency=$2 member
   local part="$work/$program-workspace"
@@ -113,7 +128,7 @@ helper_workspace() {
     rm -rf "${part:?}/$member"
     cp -R "$work/$member" "$part/"
   done
-  printf 'Workspace {\n    toolchain: "0.0.26"\n    members: ["%s", "%s"]\n}\n' "$program" "$dependency" > "$part/workspace.blood"
+  printf 'Workspace {\n    toolchain: "0.0.30"\n    members: ["%s", "%s"]\n}\n' "$program" "$dependency" > "$part/workspace.blood"
   (cd "$part" && "$blood" pkg lock)
 }
 "$blood" pkg lock

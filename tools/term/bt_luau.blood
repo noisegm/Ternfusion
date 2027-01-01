@@ -174,7 +174,10 @@ local function action(scope, def)
     local item = { root = if root ~= "" then root else nil, selection = paths, path = paths[1] }
     if scope == "git.line" then
       item.side, item.from, item.to = paths[2], tonumber(paths[3]), tonumber(paths[4])
-      assert(item.side and item.from and item.to, "expected root path side from to")
+      assert(item.path and (item.side == "old" or item.side == "new")
+        and item.from and item.from >= 1 and item.from % 1 == 0
+        and item.to and item.to >= item.from and item.to % 1 == 0,
+        "expected root path old|new first-line last-line")
     elseif scope == "git.file" then assert(item.path, "expected root path") end
     def.run(item, cx)
   end })
@@ -214,7 +217,26 @@ local function inspectWindow()
   if op == "bind" then print(bindings[key] or "") return end
   local input = tern.json.decode(__args[4] or "{}")
   if op == "event" then
-    for _, fn in hooks[key] or {} do fn(input, cx) end
+    local handlers = hooks[key] or {}
+    if key == "window_start" or key == "unload" then
+      for _, fn in handlers do fn(cx) end
+      return
+    end
+    local reply
+    if key == "editor_hover" then
+      -- The editor supplies the current buffer, including unsaved edits.
+      -- A hover never opens the path on disk.
+      local text = if type(input.text) == "string" then input.text else nil
+      input.text = nil
+      function input:read() return text end
+      function input:reply(markdown)
+        if reply or type(markdown) ~= "string" or not string.find(markdown, "%S") then return false end
+        reply = markdown
+        return true
+      end
+    end
+    for _, fn in handlers do fn(input, cx) end
+    if reply then print(reply) end
     return
   end
   local group = if op == "route" then routes elseif op == "chrome" then widgets else nil

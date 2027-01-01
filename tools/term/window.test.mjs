@@ -22,6 +22,17 @@ test("window plugin registers scoped commands, styles and chrome", (t) => {
     tern.git.file_item({ id = "greet", title = "Hello file", run = function(file, cx)
       cx:toast("info", file.path)
     end })
+    tern.git.line_item({ id = "greet", title = "Hello lines", run = function(lines, cx)
+      cx:toast("info", lines.path, lines.side .. " " .. lines.from .. "-" .. lines.to)
+    end })
+    tern.on("window_start", function(cx) cx:toast("info", "start") end)
+    tern.on("unload", function(cx) cx:toast("info", "unload") end)
+    tern.on("editor_hover", function(ev, cx)
+      assert(ev:read() == "word and word")
+      assert(not ev:reply("   "))
+      assert(ev:reply("first"))
+    end)
+    tern.on("editor_hover", function(ev) assert(not ev:reply("second")) end)
     tern.chrome.tab_title(function(tab) return tostring(tab.panes) .. " panes" end)
     tern.css("chrome", "#widgetbar { color: #f5c542; }")
   `);
@@ -32,6 +43,16 @@ test("window plugin registers scoped commands, styles and chrome", (t) => {
   assert.match(run("list"), /files\.greet\tHello files/);
   assert.match(run("command", "files.greet", "/demo", "/demo/a.txt"), /demo.*a\.txt/);
   assert.match(run("command", "git.file.greet", "/demo", "a.txt"), /a\.txt/);
+  assert.match(run("command", "git.line.greet", "/demo", "a.txt", "new", "2", "5"), /a\.txt.*new 2-5/);
+  const hover = JSON.stringify({ word: "word", text: "word and word", position: { line: 1, character: 3 } });
+  const reply = run("window", "event", "editor_hover", hover);
+  if (fixture) {
+    assert.match(reply, /\*\*word\*\* · line 2, column 4\s+2 uses in this file/);
+  } else {
+    assert.equal(reply.trim(), "first");
+    assert.match(run("window", "event", "window_start"), /info: start/);
+    assert.match(run("window", "event", "unload"), /info: unload/);
+  }
   assert.match(run("window", "css", "chrome"), /#f5c542/);
   assert.match(run("window", "chrome", "tab_title", '{"panes":2}'), /2 panes/);
   if (fixture) {

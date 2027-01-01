@@ -12,7 +12,7 @@ People and coding agents are welcome here. Try the same shortcut, theme or plugi
 
 ## Build
 
-Blood 0.0.26, Git, patch, Python 3 and the [platform build dependencies](tools/term/README.md). The build assembles the terminal patches against Blood 0.0.23 and uses the 0.0.26 compiler and libraries. Get the pinned compiler from [Blood releases](https://github.com/anomalyco/blood/releases). Run commands from the repository root. The first build may fetch locked dependencies.
+Blood 0.0.30, Git, patch, Python 3 and the [platform build dependencies](tools/term/README.md). The build assembles the terminal patches against Blood 0.0.23 and uses the 0.0.30 compiler and libraries. Get the pinned compiler from [Blood releases](https://github.com/anomalyco/blood/releases). Run commands from the repository root. The first build may fetch locked dependencies.
 
 Use an existing Blood source clone with both tags, or prepare one as follows.
 
@@ -34,6 +34,8 @@ codesign --verify --deep --strict "$HSM_TERM_WORK/Blood Terminal.app"
 Read the [terminal guide](tools/term/README.md), [session guide](tools/keep/README.md) and [file viewer guide](tools/look/README.md). The [iOS](tools/ios/README.md) and [Android](tools/android/README.md) clients are separate builds. The optional Company OS panel requires its own service. Set `HSM_COMPANY_OS_REPO` only for a trusted installation.
 
 ## Compatibility
+
+Remote WebSocket sessions and resize requests use Blood 0.0.30’s `tls.Unaudited` provider, as in upstream bterm. Treat those remote features as experimental.
 
 Theme tables have been compared against Tern 1.0.7. Window plugins, surface rendering and the film cache format still differ. Use the [recording converter](tools/term/README.md#exchange-recordings-with-tern) to exchange Tern 1.0.7 takes and numbered PNG caches. It preserves flat frames, their capture times and viewport sizes. Layers are flattened.
 

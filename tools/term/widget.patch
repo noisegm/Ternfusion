@@ -1431,3 +1431,53 @@ index 85b6e3fc8..7c7c8ba4b 100644
 +        + 0.7152 * color.from_srgb_u8(c.g)
 +        + 0.0722 * color.from_srgb_u8(c.b)
  }
+diff --git a/transport.blood b/transport.blood
+--- a/transport.blood
++++ b/transport.blood
+@@ -385,5 +385,5 @@
+         .None => move req0,
+     }
+-    provide { http.ClientFetch(cfg) } {
++    provide { tls.Unaudited, http.ClientFetch(cfg) } {
+         let opened: http.OpenedResponse = http.Client.open(req)?
+         let status: u16 = opened.status
+@@ -855,7 +855,7 @@
+             let headers: Vec<(str, str)> = [("Authorization", auth.clone())]
+             defer tr_zeroize_headers(mut headers)
+-            http.WsConn.connect(url, headers.view_of(), .None, dial_config)?
+-        }
+-        .None => http.WsConn.connect(url, [], .None, dial_config)?,
++            provide { tls.Unaudited } { http.WsConn.connect(url, headers.view_of(), .None, dial_config)? }
++        }
++        .None => provide { tls.Unaudited } { http.WsConn.connect(url, [], .None, dial_config)? },
+     }
+     WsSession { conn: move conn, closed: false, last_cursor: .None, framing: framing }
+@@ -880,5 +880,6 @@
+     let deadline: u64 = http.read_deadline(std.sys.Clock.now(), wait_ms)
+     try {
+-        match session.conn.next_event(deadline)? {
++        let event = provide { tls.Unaudited } { session.conn.next_event(deadline)? }
++        match move event {
+             .Some(ev) => {
+                 let decoded: WsIncoming = decode_ws_event_framed(session.framing, move ev)
+@@ -931,6 +932,6 @@
+     try {
+         match as_text {
+-            .Some(text) => session.conn.send_text(text, deadline)?,
+-            .None => session.conn.send_binary(data, deadline)?,
++            .Some(text) => provide { tls.Unaudited } { session.conn.send_text(text, deadline)? },
++            .None => provide { tls.Unaudited } { session.conn.send_binary(data, deadline)? },
+         }
+     } catch {
+@@ -959,9 +960,9 @@
+ /// Sends a normal WebSocket close frame and releases the connection.
+ pub fn WsSession.close(move session: WsSession) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+-    session.conn.close(http.WsClose.normal(), tr_CLOSE_TIMEOUT_MS)
++    provide { tls.Unaudited } { session.conn.close(http.WsClose.normal(), tr_CLOSE_TIMEOUT_MS) }
+ }
+
+ /// Immediately drops the underlying socket without a close handshake.
+ pub fn WsSession.abort(move session: WsSession) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+-    session.conn.abort()
++    provide { tls.Unaudited } { session.conn.abort() }
+ }

@@ -156,11 +156,11 @@ plus a Vulkan driver at runtime. Mesa's software driver works without a GPU.
 Panel commands start in an interactive login environment for Bash, zsh and
 fish, so agents and their Git subprocesses inherit the shell's PATH.
 
-The build uses Blood 0.0.26 for the compiler, regular expressions and Linux
+The build uses Blood 0.0.30 for the compiler, regular expressions and Linux
 renderer. The terminal app, widget and VT patches target the Blood 0.0.23
 source. The build script pins both commits. Keep both in the clone of
 github.com/anomalyco/blood at `~/src/blood` (or `BLOOD_SRC`).
-For separate shallow clones, set `BLOOD_SRC` to the 0.0.26 clone and
+For separate shallow clones, set `BLOOD_SRC` to the 0.0.30 clone and
 `BLOOD_TERM_FORK_SRC` to the 0.0.23 clone.
 `HSM_TERM_WORK` puts the build elsewhere, such as on another disk.
 
@@ -808,9 +808,11 @@ security boundary.
 Window plugins can expose actions in the command list. A Files button named
 `greet` in plugin `hello` becomes `hello.files.greet`. Pass the workspace root
 and selected paths after the command. Git actions use `git.ID`, `git.file.ID`
-or `git.line.ID`. The latter takes a root, path, side and two line numbers.
-The Luau host can inspect CSS, routes and chrome callbacks. Native toolbar
-placement, editor overrides and CSS rendering still need work.
+or `git.line.ID`. The latter takes a root, path, side (`old` or `new`) and
+two line numbers starting at 1. The Luau host can inspect CSS, routes and
+chrome callbacks. Its window event tests pass the current editor text to
+`editor_hover` and accept the first nonblank reply. Native hover cards,
+toolbar placement, editor overrides and CSS rendering still need work.
 
 Run `node --test window.test.mjs` from this directory. Set `TERN_HELLO_WINDOW`
 to the absolute path of Tern 1.0.7's `app/tern-plugins/fixtures/hello/window.luau`

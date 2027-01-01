@@ -324,7 +324,7 @@ priv fn answer(r: view Request, key: [u8], mut invite: Invitation, mut asked: Ve
     ("401 Unauthorized", "text/plain", "no key")
 }
 
-priv fn wait_on(line: i32, on: bool) needs { std.sys.Net } {
+priv fn wait_on(line: i32, on: bool) needs { std.sys.Net, std.os.Libc } {
     let fd: std.os.Fd = std.os.from_raw(line)
     let _ = try std.sys.Net.set_nonblocking(fd, !on)
     let _ = std.os.into_raw(move fd)

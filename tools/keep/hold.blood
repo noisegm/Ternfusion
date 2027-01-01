@@ -270,7 +270,7 @@ priv fn serve(name: str, words: [str], door: std.os.Fd) -> bool needs { Keep, pt
 priv fn seen_words(words: [str]) -> Vec<str> { let out: Vec<str> = []; for w in words { out.push(w.clone()) }; out }
 
 /// Makes reading and writing `fd` come back at once when there is nothing to do.
-priv fn never_wait(fd: i32) -> bool needs { std.sys.Net } {
+priv fn never_wait(fd: i32) -> bool needs { std.sys.Net, std.os.Libc } {
     let own: std.os.Fd = std.os.from_raw(fd)
     let went = try std.sys.Net.set_nonblocking(own, true)
     let _ = std.os.into_raw(move own)

@@ -229,7 +229,7 @@ priv fn bt_picker_start(mut v: ui.View<BtMsg>, pal: ChPalette, h: f32) {
             bt_picker_mark(mut v, pal, 43.0, false)
             v.col("name", ui.Box { w: .Hug, h: .Hug, gap: 5.0 }) { mut v =>
                 v.text("title", "omp", bt_omp_text(mut v, ink, 40.0, ui.FACE_SEMIBOLD))
-                v.text("version", "Blood 0.0.26", bt_omp_text(mut v, ch_role(pal, .T4), 12.0, ui.FACE_REGULAR))
+                v.text("version", "Blood 0.0.30", bt_omp_text(mut v, ch_role(pal, .T4), 12.0, ui.FACE_REGULAR))
             }
         }
         v.spacer("space", .Fill, .Fill)

@@ -103,16 +103,23 @@ fi
 cd "$HSM_TERM_WORK" || exit 1
 
 # The program as a Mac would compile it, as far as that goes without one.
+run_blood() (
+  # The helper programs are libraries in bterm's workspace. Their standalone
+  # workspaces supply the host capabilities for each executable.
+  if [ "$1" != bterm ]; then cd "$1-workspace" || exit 1; fi
+  shift
+  "${BLOOD_30:-blood}" "$@"
+)
 failed=0
 for p in bterm keep look; do
-  blood build "$p.main" --emit ir --target aarch64-apple-darwin --all-errors -o "/tmp/$p-mac.ll" 2>&1 | tail -5 || failed=1
+  run_blood "$p" build "$p.main" --emit ir --target aarch64-apple-darwin --all-errors -o "/tmp/$p-mac.ll" 2>&1 | tail -5 || failed=1
 done
 
 if [ -n "${1:-}" ]; then
   eval "$1" || exit $?
   exit "$failed"
 fi
-for p in bterm keep look; do blood test "$p" 2>&1 | tail -15 || failed=1; done
+for p in bterm keep look; do run_blood "$p" test "$p" 2>&1 | tail -15 || failed=1; done
 for p in bterm keep look; do
   test -x "app/$p" || { echo "missing installed binary: app/$p"; exit 1; }
 done
