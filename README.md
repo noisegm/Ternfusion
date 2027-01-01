@@ -33,6 +33,10 @@ codesign --verify --deep --strict "$HSM_TERM_WORK/Blood Terminal.app"
 
 Read the [terminal guide](tools/term/README.md), [session guide](tools/keep/README.md) and [file viewer guide](tools/look/README.md). The [iOS](tools/ios/README.md) and [Android](tools/android/README.md) clients are separate builds. The optional Company OS panel requires its own service. Set `HSM_COMPANY_OS_REPO` only for a trusted installation.
 
+## Film export
+
+For the movie and timeline tests, put `ffmpeg`, `ffprobe` and `lua` on your PATH. Text overlays need FFmpeg’s `drawtext` filter. Check for it with `ffmpeg -hide_banner -filters | grep drawtext`. If nothing matches, use an FFmpeg build that includes the filter. Film scripts use Lua. Window plugins use Luau.
+
 ## Compatibility
 
 Remote WebSocket sessions and resize requests use Blood 0.0.30’s `tls.Unaudited` provider, as in upstream bterm. Treat those remote features as experimental.
