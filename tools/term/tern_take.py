@@ -1,10 +1,13 @@
 """Convert Tern 1.0.7 take.bin captures and Ternfusion numbered PNG caches.
 
 The STNTAKE2 layout follows stencil-hq/tern lib/film/src/archive.rs.
-Use a new output file. ZIP captures hold flattened pixels in frame order.
+Use a new output file. The numbered PNGs are flat previews. Pass --layers
+in both directions to preserve the editable content in a separate ZIP.
 """
 import argparse
+from contextlib import contextmanager, nullcontext
 import io
+import json
 import math
 from pathlib import Path
 import struct
@@ -66,17 +69,11 @@ class Index:
                   and min(w, h) > 0, "invalid frame")
             previous = time
             base = self.read(16)
-            for _ in range(self.number()):
-                self.name()
-                self.rect()
-            layers = []
-            for _ in range(self.number()):
-                self.name()
-                layers.append((self.read(16), self.rect()))
-            for _ in range(self.number()):
-                self.name()
-                self.read(4)
-            self.frames.append((time, w, h, base, layers))
+            anchors = {self.name(): self.rect() for _ in range(self.number())}
+            layers = {self.name(): (self.read(16), self.rect())
+                      for _ in range(self.number())}
+            grounds = {self.name(): self.read(4) for _ in range(self.number())}
+            self.frames.append((time, w, h, base, layers, anchors, grounds))
         check(self.frames, "empty take")
         self.images = {}
         for _ in range(self.number()):
@@ -95,6 +92,9 @@ class Index:
         check(start == end - size and not self.data.read(1), "invalid take length")
         for _, _, ids in self.images.values():
             check(max(ids) < len(self.tiles), "invalid tile reference")
+        for _, _, _, base, layers, _, _ in self.frames:
+            check(base in self.images and all(key in self.images for key, _ in layers.values()),
+                  "missing frame image")
         self.src = src
 
     def read(self, n):
@@ -137,10 +137,10 @@ class Index:
         return out
 
     def flatten(self, frame):
-        _, w, h, base, layers = frame
+        _, w, h, base, layers, _, _ = frame
         image = self.image(base)
         sx, sy = image.width / w, image.height / h
-        for key, (x, y, width, height) in layers:
+        for key, (x, y, width, height) in layers.values():
             size = (round(width * sx), round(height * sy))
             if min(size) <= 0:
                 continue
@@ -150,44 +150,68 @@ class Index:
         return image
 
 
-def unpack(src, dst):
+def image_key(image):
+    return digest(struct.pack("<II", *image.size) + image.tobytes())
+
+
+def unpack(src, dst, layers=None):
     take = Index(src)
+    written = set()
     with zipfile.ZipFile(dst, "w") as archive:
         for i, frame in enumerate(take.frames):
             info = zipfile.ZipInfo(f"{i}.png")
             info.comment = FRAME_INFO.pack(MAGIC, *frame[:3])
+            preview = take.flatten(frame)
             with archive.open(info, "w") as output:
-                take.flatten(frame).save(output, format="PNG")
+                preview.save(output, format="PNG")
+            if layers is None:
+                continue
+            _, _, _, base, named, anchors, grounds = frame
+            # Only generated image IDs become filenames. A name can include '/'.
+            for key in [base, *(k for k, _ in named.values())]:
+                path = f"{key.hex()}.png"
+                if key not in written:
+                    with layers.open(path, "w") as output:
+                        take.image(key).save(output, format="PNG")
+                    written.add(key)
+            metadata = {
+                "preview": image_key(preview).hex(),
+                "base": base.hex(),
+                "anchors": anchors,
+                "layers": {name: [key.hex(), rect] for name, (key, rect) in named.items()},
+                "grounds": {name: list(color) for name, color in grounds.items()},
+            }
+            layers.writestr(f"{i}.json", json.dumps(metadata, indent=2))
 
 
-def pack(src, dst, interval=None):
+def encode_map(entries, encode):
+    buf = bytearray(uint(len(entries)))
+    for name, value in sorted(entries.items()):
+        text = name.encode("utf8")
+        buf += uint(len(text)) + text + encode(value)
+    return buf
+
+
+def rectangle(rect):
+    check(len(rect) == 4 and all(map(math.isfinite, rect)), "invalid rectangle")
+    return struct.pack("<4f", *rect)
+
+
+def read_png(archive, name):
+    with archive.open(name) as entry:
+        return Image.open(entry, formats=["PNG"]).convert("RGBA")
+
+
+def pack(src, dst, interval=None, layers=None):
     if interval is not None:
         check(math.isfinite(interval) and interval > 0, "invalid time between frames")
     encoder = zstd.ZstdCompressor()
     images, tiles = {}, {}
-    with zipfile.ZipFile(src) as archive:
-        count = len(archive.infolist())
-        check(count > 0, "empty ZIP cache")
-        index = bytearray(uint(count))
-        previous = -math.inf
-        for i in range(count):
-            info = archive.getinfo(f"{i}.png")
-            with archive.open(info) as entry:
-                image = Image.open(entry, formats=["PNG"]).convert("RGBA")
+
+    def store(image):
+        key = image_key(image)
+        if key not in images:
             w, h = image.size
-            key = digest(struct.pack("<II", w, h) + image.tobytes())
-            time, width, height = i, w, h
-            if info.comment.startswith(MAGIC):
-                check(len(info.comment) == FRAME_INFO.size, "damaged frame metadata")
-                _, time, width, height = FRAME_INFO.unpack(info.comment)
-            if interval is not None:
-                time = i * interval
-            check(all(map(math.isfinite, (time, width, height))) and time >= previous
-                  and min(width, height) > 0, "invalid frame metadata")
-            previous = time
-            index += struct.pack("<dff", time, width, height) + key + bytes(3)
-            if key in images:
-                continue
             ids = []
             for box in regions(w, h):
                 raw = image.crop(box).tobytes()
@@ -197,6 +221,46 @@ def pack(src, dst, interval=None):
                     tiles[tile] = (len(tiles), dst.tell())
                 ids.append(tiles[tile][0])
             images[key] = uint(w) + uint(h) + uint(len(ids)) + b"".join(map(uint, ids))
+        return key
+
+    # Editing one shared PNG updates all references to that image. Recompute
+    # the content key instead of trusting the filename after an edit.
+    keys = {}
+
+    def raster(key):
+        if key not in keys:
+            check(len(key) == 32 and bytes.fromhex(key).hex() == key, "invalid image ID")
+            keys[key] = store(read_png(layers, f"{key}.png"))
+        return keys[key]
+
+    with zipfile.ZipFile(src) as archive:
+        count = len(archive.infolist())
+        check(count > 0, "empty ZIP cache")
+        index = bytearray(uint(count))
+        previous = -math.inf
+        for i in range(count):
+            info = archive.getinfo(f"{i}.png")
+            image = read_png(archive, info)
+            time, width, height = i, *image.size
+            if info.comment.startswith(MAGIC):
+                check(len(info.comment) == FRAME_INFO.size, "damaged frame metadata")
+                _, time, width, height = FRAME_INFO.unpack(info.comment)
+            if interval is not None:
+                time = i * interval
+            check(all(map(math.isfinite, (time, width, height))) and time >= previous
+                  and min(width, height) > 0, "invalid frame metadata")
+            previous = time
+            index += struct.pack("<dff", time, width, height)
+            if layers is None:
+                index += store(image) + bytes(3)
+                continue
+            meta = json.loads(layers.read(f"{i}.json"))
+            check(meta["preview"] == image_key(image).hex(),
+                  f"frame {i} does not match its layer archive")
+            index += raster(meta["base"])
+            index += encode_map(meta["anchors"], rectangle)
+            index += encode_map(meta["layers"], lambda pair: raster(pair[0]) + rectangle(pair[1]))
+            index += encode_map(meta["grounds"], lambda rgba: struct.pack("4B", *rgba))
     index += uint(len(images))
     for key, raster in images.items():
         index += key + raster
@@ -207,22 +271,33 @@ def pack(src, dst, interval=None):
     dst.write(FOOTER.pack(MAGIC, len(index), xxhash.xxh3_64_intdigest(index)))
 
 
+@contextmanager
+def new_file(path):
+    with path.open("xb") as output:
+        try:
+            path.chmod(0o600)
+            yield output
+        except Exception:
+            path.unlink()
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--interval", type=float, help="override capture times with a fixed number of beats per PNG")
+    parser.add_argument("--layers", type=Path, help="write or read a separate ZIP of editable layers")
     args = parser.parse_args()
-    with args.source.open("rb") as src, args.output.open("xb") as dst:
-        try:
-            args.output.chmod(0o600)
-            if zipfile.is_zipfile(src):
-                pack(src, dst, args.interval)
-            else:
-                unpack(src, dst)
-        except Exception:
-            args.output.unlink()
-            raise
+    with args.source.open("rb") as src, new_file(args.output) as dst:
+        if zipfile.is_zipfile(src):
+            with zipfile.ZipFile(args.layers) if args.layers else nullcontext() as layers:
+                pack(src, dst, args.interval, layers)
+        elif args.layers:
+            with new_file(args.layers) as file, zipfile.ZipFile(file, "w") as layers:
+                unpack(src, dst, layers)
+        else:
+            unpack(src, dst)
 
 
 if __name__ == "__main__":

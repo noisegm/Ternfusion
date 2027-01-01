@@ -41,7 +41,7 @@ For the movie and timeline tests, put `ffmpeg`, `ffprobe` and `lua` on your PATH
 
 Remote WebSocket sessions and resize requests use Blood 0.0.30’s `tls.Unaudited` provider, as in upstream bterm. Treat those remote features as experimental.
 
-Theme tables have been compared against Tern 1.0.7. Window plugins, surface rendering and the film cache format still differ. Use the [recording converter](tools/term/README.md#exchange-recordings-with-tern) to exchange Tern 1.0.7 takes and numbered PNG caches. It preserves flat frames, their capture times and viewport sizes. Layers are flattened.
+Theme tables have been compared against Tern 1.0.7. Window plugins, surface rendering and the film cache format still differ. Use the [recording converter](tools/term/README.md#exchange-recordings-with-tern) to exchange Tern 1.0.7 takes and numbered PNG caches. It preserves frame times and viewport sizes. Pass `--layers layers.zip` on both conversions to keep editable base images, layers, anchors and ground colors. The terminal itself displays flattened previews.
 
 The [component manual](tools/term/README.md) includes optional integrations from the original development environment. Those programs and services are separate from this source release.
 

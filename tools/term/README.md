@@ -1082,11 +1082,34 @@ python tern_take.py frames.zip take.bin
 python test_tern_take.py
 ```
 
+For a direct comparison on a machine with a GPU, run
+`TERN_BIN=/path/to/tern python test_tern_take.py`. This records a palette in
+a temporary home, converts it both ways and asks Tern to recut the result.
+The test compares the frame metadata, editable rasters and rendered pixels.
+
 A ZIP stores numbered PNGs in capture order. To recut in Ternfusion, use the
 cache filename for the matching plan in a private cache directory. Keep the
-original recording. ZIP export flattens layers in name order and drops anchors
-and grounds. It saves beat times and CSS viewport dimensions in ZIP entry
-comments for the return trip. Ternfusion plays the PNGs using its own plan.
+original recording. The numbered PNGs show flattened previews in layer name
+order. ZIP entry comments preserve beat times and CSS viewport dimensions.
+Ternfusion plays the previews using its own plan.
+
+To bring editable frames back to Tern, keep a second ZIP with the base
+images, layers, anchors and ground colors. Use it in both commands.
+
+```sh
+python tern_take.py path/to/take.bin frames.zip --layers layers.zip
+python tern_take.py frames.zip edited.bin --layers layers.zip
+```
+
+Keep `layers.zip` private. It contains pixels that may be hidden in the
+preview. Each numbered JSON file names the base PNG by its image ID and
+maps each layer name to an image ID and a rectangle in CSS pixels (left,
+top, width, height). To edit, unpack this ZIP, change a rectangle or replace
+an image under its existing filename, then rezip the files at the ZIP root.
+Changes to a shared PNG affect every frame that references it. Keep the
+preview PNGs unchanged. The converter rejects mismatched pixels when
+`--layers` is supplied. To preview edits, convert `edited.bin` to a fresh
+ZIP. Without `--layers`, only the visible frames are carried back to Tern.
 
 For a plain ZIP without these comments the converter uses the PNG dimensions
 and one beat per frame. Pass `--interval 0.25` when writing a take to override
