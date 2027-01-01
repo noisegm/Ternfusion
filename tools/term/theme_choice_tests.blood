@@ -1,0 +1,75 @@
+/// Which themes are listed, and which one an appearance wears.
+namespace bterm
+
+priv fn bt_test_look(name: str, dark: bool) -> BtThemeLook {
+    let id = bt_look_id(name)
+    BtThemeLook { name: name.clone(), id: id.clone(), title: bt_look_title(id), dark, sheet: "@import \"$name\";" }
+}
+
+test "a theme's two looks share an id and a title" {
+    assert bt_look_id("dark-tokyo-night") == "tokyo-night" && bt_look_id("light-tokyo-night") == "tokyo-night"
+    assert bt_look_id("dark") == "classic" && bt_look_id("light-aurora-day") == "aurora" && bt_look_id("titanium") == "titanium"
+    assert bt_look_title("tokyo-night") == "Tokyo Night" && bt_look_title("github") == "GitHub" && bt_look_title("rose-pine") == "Rosé Pine"
+    assert bt_look_own_id("Night Current Dark") == "night-current" && bt_look_own_id("Kanagawa Dragon (OMP)") == "kanagawa-dragon"
+    assert bt_look_own_id("Y2K Light") == "y2k" && bt_look_own_id("campfire") == "campfire"
+}
+
+test "an appearance wears the theme kept for it, then omp's, then the default" {
+    let looks: Vec<BtThemeLook> = [bt_test_look("dark-nord", true), bt_test_look("light", false), bt_test_look("light-github", false), bt_test_look("dark-github", true), bt_test_look("titanium", true)]
+    let cfg = BtConfig { theme: "System", ..cfg_default() }
+    assert looks[bt_look_kept(looks.view_of(), cfg, "", true)].name == "titanium"
+    assert looks[bt_look_kept(looks.view_of(), cfg, "", false)].name == "light"
+    let omp = "theme:\n  dark: dark-nord\n  light: dark-github\n"
+    assert looks[bt_look_kept(looks.view_of(), cfg, omp, true)].name == "dark-nord"
+    // The other look of a theme stands for the theme.
+    assert looks[bt_look_kept(looks.view_of(), cfg, omp, false)].name == "light-github"
+    cfg.theme_dark = "github"
+    assert looks[bt_look_kept(looks.view_of(), cfg, omp, true)].name == "dark-github"
+    cfg.theme_dark = "gone"
+    assert looks[bt_look_kept(looks.view_of(), cfg, omp, true)].name == "dark-nord"
+    // One look named outright stands for its own appearance only.
+    cfg.theme = "dark-github"
+    assert looks[bt_look_kept(looks.view_of(), cfg, omp, true)].name == "dark-github"
+    assert !bt_wants_dark(BtConfig { theme: "Light", ..cfg_default() })
+    assert bt_wants_dark(BtConfig { theme: "System", ..cfg_default() })
+    assert !bt_wants_dark(BtConfig { theme: "System", system_light: true, ..cfg_default() })
+}
+
+test "a sheet takes its appearance from what it says, then from its base" {
+    let looks: Vec<BtThemeLook> = [BtThemeLook { name: "mine", id: "mine", title: "Mine", dark: false, sheet: "@import \"light-prism\";\n--t1: #111111;" }]
+    assert bt_look_layer("a", "@import \"dark-cosmos\";\n:root { color-scheme: dark; --t1: #ffffff; }", looks.view_of(), false) is .Some((true, _))
+    assert bt_look_layer("a", "@import \"light-prism\";\n:root { --t1: #000000; }", looks.view_of(), false) is .Some((false, _))
+    let .Some((dark, sheet)) = bt_look_layer("a", "@import \"mine\";\n--t2: #222222;", looks.view_of(), false) else { assert false; return }
+    assert !dark && sheet.starts_with("@import \"light-prism\";") && sheet.contains("--t1: #111111") && sheet.contains("--t2: #222222")
+    assert bt_look_layer("a", "@import \"nowhere\";\n--t2: #222222;", looks.view_of(), false) is .None
+}
+
+test "the list shows one appearance's themes, opens at the one in use, and keeps the words when switched" {
+    let m = cht_model()
+    let looks: Vec<BtThemeLook> = [bt_test_look("dark-github", true), bt_test_look("light-github", false), bt_test_look("dark-nord", true)]
+    assert bt_looks_give(mut m, looks, BtConfig { theme: "Dark", theme_dark: "nord", ..cfg_default() }, "")
+    m.look_dark = true
+    m.palette_entries = bt_look_entries(m)
+    m.palette_scope = 7u64
+    assert PALETTE_SCOPES[7u64] == "Themes"
+    m.palette_filtered = bt_palette_results(m, "", 7u64)
+    assert m.palette_filtered.len() == 2u64 && m.palette_entries[0u64].title == "GitHub"
+    assert m.palette_entries[m.palette_filtered[bt_look_row(m)]].title == "Nord"
+    // The whole command list does not carry them.
+    assert bt_palette_results(m, "", 0u64).is_empty()
+    m.overlay = .Palette { query: "git", selected: 0u64 }
+    bt_look_side(mut m, km_default(.MacOs), false)
+    let .Palette { query, .. } = m.overlay else { assert false; return }
+    assert query == "git" && m.palette_filtered.len() == 1u64
+    let at = m.palette_entries[m.palette_filtered[0u64]].theme_idx ?? 99u64
+    assert !m.looks[at].dark && m.looks[at].title == "GitHub"
+}
+
+test "the settings keep a theme for each appearance" {
+    let .Ok(read) = cfg_parse_toml("theme = \"System\"\ntheme_dark = \"y2k\"\ntheme_light = \"paper\"\n") else { assert false; return }
+    assert read.warnings.is_empty() && read.config.theme_dark == "y2k" && read.config.theme_light == "paper"
+    let copy = cfg_clone(read.config)
+    assert copy.theme_dark == "y2k" && copy.theme_light == "paper"
+    let written = cfg_render_toml(copy)
+    assert written.contains("theme_dark = \"y2k\"") && written.contains("theme_light = \"paper\"") && !written.contains("system_light")
+}

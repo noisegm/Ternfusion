@@ -1,0 +1,90 @@
+/// The picture a theme's sheet lays behind a pane, inside the sheet itself.
+namespace bterm
+
+/// The first picture written into a sheet as `url("data:image/…;base64,…")`.
+priv fn bt_sheet_picture(sheet: str) -> Option<Vec<u8>> {
+    let from: u64 = std.text.find(sheet, ";base64,") ?? return .None
+    let body = sheet[from + 8u64..sheet.len()]
+    let end: u64 = 0u64
+    while end < body.len() && body.byte(end) != '"' && body.byte(end) != '\'' && body.byte(end) != ')' { end += 1u64 }
+    if end > BT_PICTURE_BYTES { return .None }
+    match try std.enc.base64_decode_vec(std.bytes.of_str(body[0u64..end]), .Standard) { .Ok(data) => .Some(data), .Err(_) => .None }
+}
+
+/// The picture with the layers over it mixed in. It keeps its place from the top
+/// to the bottom of a pane of any height, so the mix holds for every size.
+priv fn bt_page_mix(mut pic: BtFrame, page: BtFace) {
+    let at: u64 = page.layer_count
+    for i in 0u64..page.layer_count { if page.layers[i].kind is .Picture { at = i } }
+    let top: f32 = (1.0f32 - page.pic_h) * page.pic_y
+    let (w, h): (u64, u64) = (pic.w.to_u64(), pic.h.to_u64())
+    for y in 0u64..h {
+        let down: f32 = top + page.pic_h * (y.to_f32() + 0.5f32) / h.to_f32()
+        let over: BtTint = bt_face_at(page, BtTint {}, at, 0.5f32, down, 1.0f32, 1.0f32)
+        let left: f32 = 1.0f32 - over.a
+        for x in 0u64..w {
+            let i: u64 = (y * w + x) * 4u64
+            pic.rgba[i] = bt_byte(over.r * over.a + pic.rgba[i].to_f32() * left)
+            pic.rgba[i + 1u64] = bt_byte(over.g * over.a + pic.rgba[i + 1u64].to_f32() * left)
+            pic.rgba[i + 2u64] = bt_byte(over.b * over.a + pic.rgba[i + 2u64].to_f32() * left)
+        }
+    }
+}
+
+/// Whether the window's look was read from the sheets it has now.
+priv fn bt_look_is_read(m: BtWinModel) -> bool {
+    m.look_read && m.look_of == m.cfg.theme_colors && m.look_plugins == m.cfg.plugin_css
+}
+
+/// Reads the window's sheet when it has changed, and uploads its picture.
+priv fn bt_page_put(mut app: BtApp, wi: u64) needs { ui.WindowHost } {
+    if bt_look_is_read(app.wins[wi].model) { return }
+    let look: BtLook = bt_css_look(bt_css_of(app.wins[wi].model.cfg))
+    let old: ui.ImageId = app.wins[wi].model.look.skin.picture
+    let now: ui.ImageId = ui.ImageId.none()
+    let has: bool = false
+    for i in 0u64..look.skin.page.layer_count { if look.skin.page.layers[i].kind is .Picture { has = true } }
+    if has && bt_sheet_picture(app.wins[wi].model.cfg.theme_colors) is .Some(data) && bt_pixels(data.view_of()) is .Some(read) {
+        let pic: BtFrame = read
+        bt_page_mix(mut pic, look.skin.page)
+        now = app.wins[wi].sh.replace_image(old, pic.rgba.view_of(), pic.w.to_u64(), pic.h.to_u64())
+        look.skin.picture_w = pic.w.to_f32()
+        look.skin.picture_h = pic.h.to_f32()
+    } else if !old.is_none() { app.wins[wi].sh.release_image(old) }
+    look.skin.picture = now
+    app.wins[wi].model.look = look
+    app.wins[wi].model.look_of = app.wins[wi].model.cfg.theme_colors.clone()
+    app.wins[wi].model.look_plugins = app.wins[wi].model.cfg.plugin_css.clone()
+    app.wins[wi].model.look_read = true
+    app.wins[wi].model.dirty = true
+}
+
+/// Forgets the upload, as for a surface that has gone.
+priv fn bt_page_forget(mut m: BtWinModel) {
+    m.look_read = false
+    m.look.skin.picture = ui.ImageId.none()
+}
+
+/// The ground of a pane: the sheet's layers, and its picture where it lies.
+priv fn bt_page_draw(mut v: ui.View<BtMsg>, pal: ChPalette, w: f32, h: f32) {
+    let skin: BtSkin = pal.look.skin
+    if !skin.page.painted { return }
+    let page: BtFace = skin.page
+    let shown: bool = !skin.picture.is_none() && skin.picture_h > 0.0f32
+    // The colour under a picture is for the room beside it.
+    if !shown { page.fill = bt_tint_of(pal.bg) }
+    v.stack("page", ui.Box { w: .Fill, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.decorative()
+        bt_face_fill(mut v, page, w, h)
+        if shown {
+            let tall: f32 = h * page.pic_h
+            let wide: f32 = tall * skin.picture_w / skin.picture_h
+            // The picture may be wider than the pane. A box that ends where the
+            // picture ends holds it by its right side.
+            let end: f32 = (w - wide) * page.pic_x + wide
+            v.col("place", ui.Box { w: .Fixed { pt: end }, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, right: 0.0, bottom: 0.0, top: (h - tall) * page.pic_y } }) { mut v =>
+                v.image("picture", ui.Size { w: wide, h: tall }, skin.picture)
+            }
+        }
+    }
+}

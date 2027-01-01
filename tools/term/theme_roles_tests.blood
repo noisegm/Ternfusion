@@ -1,0 +1,46 @@
+/// omp's themes and Tern's sheets reach the window with every colour they say.
+namespace bterm
+
+test "each of omp's themes resolves by name and gives all of its colours" {
+    assert BT_LOOKS.len() == 102u64
+    for i in 0u64..BT_LOOKS.len() {
+        let (name, dark, hex) = BT_LOOKS[i]
+        let .Some(theme) = bt_theme_by_name(name) else { assert false; return }
+        assert bt_theme_is_dark(name) == .Some(dark)
+        assert bt_look_of(theme) == .Some(i)
+        let pal = bt_themed(ChPalette { bg: theme.bg, fg: theme.fg, is_dark: dark, focused: true }, theme, "")
+        let .Some(all) = pal.roles else { assert false; return }
+        for at in 0u64..83u64 {
+            let c = all[at]
+            assert std.enc.hex_str([c.r, c.g, c.b]) == hex[at * 6u64..at * 6u64 + 6u64]
+        }
+        assert ch_ink(pal) == ch_role(pal, .T1) && ch_panel(pal) == ch_role(pal, .Bg4)
+        // A sheet that only names it gives the same.
+        let .Some(sheet) = bt_parse_theme("@import \"$name\";") else { assert false; return }
+        assert sheet == theme
+    }
+}
+
+test "a sheet of Tern's changes what it names and leaves the rest to its base" {
+    let source = "@import \"light-prism\";\n:root {\n  --tv-bg: #ffffff;\n  --t1: rgb(1, 2, 3);\n  --omp-mdHeading: var(--t1);\n  --bg-5: #abc;\n}"
+    let .Some(base) = bt_theme_by_name("light-prism") else { assert false; return }
+    let .Some(theme) = bt_parse_theme(source) else { assert false; return }
+    let start = ChPalette { bg: theme.bg, fg: theme.fg, is_dark: false, focused: true }
+    let pal = bt_themed(start, theme, source)
+    let plain = bt_themed(start, base, "")
+    assert pal.bg == bt_hex(0xffffffu32) && bt_role_rgb(pal, .TvBg) == pal.bg
+    assert bt_role_rgb(pal, .T1) == bt_hex(0x010203u32) && bt_role_rgb(pal, .MdHeading) == bt_hex(0x010203u32)
+    assert bt_role_rgb(pal, .Bg5) == bt_hex(0xaabbccu32)
+    assert bt_role_rgb(pal, .MdCode) == bt_role_rgb(plain, .MdCode) && pal.accent == plain.accent
+}
+
+test "a theme that is not omp's keeps the window's own colours and shades the chats from its own" {
+    let .Some(theme) = bt_theme_by_name("Nord") else { assert false; return }
+    let start = ChPalette { bg: theme.bg, fg: theme.fg, is_dark: true, focused: true }
+    let pal = bt_themed(start, theme, "")
+    assert !pal.themed && ch_ink(pal) == ch_ink(start) && pal.accent == CH_ACCENT
+    assert bt_role_rgb(pal, .T1) == theme.fg && bt_role_rgb(pal, .Bad) == theme.ansi[1]
+    assert ch_fill(pal, 0.0, 0.0) == ch_bg(pal, 1.0)
+    let chosen = bt_themed(start, theme, "--accent: #102030;")
+    assert chosen.accent == bt_hex(0x102030u32) && bt_role_rgb(chosen, .A1) == chosen.accent
+}

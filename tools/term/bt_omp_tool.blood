@@ -1,0 +1,469 @@
+namespace bterm
+
+priv struct BtToolHunk {
+    old: u64 = 0, new: u64 = 0, before: u64 = 0, after: u64 = 0
+}
+
+priv fn bt_tool_range(field: str) -> Option<(u64, u64)> {
+    let parts = std.text.splitn(field[1..field.len()].clone(), ",", 2u64)
+    if parts.is_empty() { return .None }
+    let line = std.num.parse_u64(parts[0]) ?? return .None
+    let count = 1u64
+    if parts.len() == 2 { count = std.num.parse_u64(parts[1]) ?? return .None }
+    if line == 0 && count > 0 { return .None }
+    .Some((line, count))
+}
+
+priv fn bt_tool_hunk(line: str) -> BtToolHunk {
+    let fields = std.text.splitn(line, " ", 5u64)
+    if fields.len() < 4 || fields[3] != "@@" || !fields[1].starts_with("-") || !fields[2].starts_with("+") { return BtToolHunk {} }
+    let (old, before) = bt_tool_range(fields[1]) ?? return BtToolHunk {}
+    let (new, after) = bt_tool_range(fields[2]) ?? return BtToolHunk {}
+    BtToolHunk { old, new, before, after }
+}
+
+priv fn bt_tool_digits(line: str, offset: u64) -> (u64, u64) {
+    let first = offset
+    while first < line.len() && line.byte(first) == ' ' { first += 1 }
+    let i = first
+    while i < line.len() && line.byte(i) >= '0' && line.byte(i) <= '9' { i += 1 }
+    (first, i)
+}
+
+/// Return the marker, source number and byte offset of the source text.
+/// Only a valid hunk or a numbered edit can supply a line number.
+priv fn bt_tool_change(mut h: BtToolHunk, line: str, numbered: bool) -> (str, str, u64) {
+    if line.starts_with("@@ ") { h = bt_tool_hunk(line); return ("output", "", 0u64) }
+    if h.before > 0 || h.after > 0 {
+        if line.starts_with("\\ No newline") { return ("output", "", 0u64) }
+        let add = line.starts_with("+")
+        let del = line.starts_with("-")
+        if (add || del || line.starts_with(" ")) && (add || h.before > 0) && (del || h.after > 0) {
+            let number = if del { h.old } else { h.new }
+            if !add { h.before -= 1; h.old = h.old.saturating_add(1u64) }
+            if !del { h.after -= 1; h.new = h.new.saturating_add(1u64) }
+            let kind = if add { "added" } else if del { "removed" } else { "output" }
+            return (kind, "$number ${line[0..1]}", 1u64)
+        }
+        h = BtToolHunk {}
+    }
+    // omp emits the sign first, then the padded line number, then a space.
+    // A plain "+ 42 items" in a fallback edit is not a numbered change.
+    let signed = line.starts_with("+") || line.starts_with("-")
+    let (first, i) = bt_tool_digits(line, if signed { 1u64 } else { 0u64 })
+    if numbered && i > first && first > 0 && i < line.len() && line.byte(i) == ' ' {
+        let kind = if line.starts_with("+") { "added" } else if line.starts_with("-") { "removed" } else { "output" }
+        return (kind, "${line[first..i]} ${line[0..1]}", i + 1)
+    }
+    if !signed && i > first && i + 2 < line.len() && line.byte(i) == ' ' && line.byte(i + 2) == ' ' {
+        let mark = line.byte(i + 1)
+        if mark == '+' || mark == '-' || mark == ' ' {
+            let kind = if mark == '+' { "added" } else if mark == '-' { "removed" } else { "output" }
+            return (kind, line[first..i + 2].clone(), i + 3)
+        }
+    }
+    if line.starts_with("+ ") { return ("added", "", 0u64) }
+    if line.starts_with("- ") { return ("removed", "", 0u64) }
+    ("output", "", 0u64)
+}
+
+priv fn bt_tool_numbered(lines: Vec<str>) -> bool {
+    // A file can be much longer than its edited region, so all numbers
+    // may be padded. In that case require a matching context column.
+    let context = 0u64
+    let change = 0u64
+    for line in lines {
+        if line.starts_with("@@ ") { return false }
+        if line.len() < 3 || !(line.starts_with("+") || line.starts_with("-") || line.starts_with(" ")) { continue }
+        let (first, i) = bt_tool_digits(line, 1u64)
+        if i == first || i == line.len() || line.byte(i) != ' ' { continue }
+        if line.starts_with(" ") {
+            if i + 2 < line.len() && (line.byte(i + 1) == '-' || line.byte(i + 1) == '+') && line.byte(i + 2) == ' ' { continue }
+            context = i
+        } else if first == 1 { return true }
+        else { change = i }
+        if context == change { return true }
+    }
+    false
+}
+
+priv fn bt_file_action(title: str) -> bool {
+    if title == "Read" || title == "Edit" || title == "Write" { return true }
+    title.starts_with("Read · ") || title.starts_with("Edit · ") || title.starts_with("Write · ")
+}
+
+// Agent exposes the display-safe title and patch, not the original MCP
+// argument object or a verification receipt. Only summarize those fields.
+priv fn bt_mcp_name(title: str) -> str {
+    if title.starts_with("Read · ") { "agent/read" }
+    else if title.starts_with("Write · ") { "agent/write" }
+    else { "agent/edit" }
+}
+
+priv fn bt_mcp_read_line(raw: str) -> str {
+    let (first, end) = bt_tool_digits(raw, 0u64)
+    if first == end || end == raw.len() || !(raw.byte(end) == ' ' || raw.byte(end) == '\t') { return raw.clone() }
+    "${raw[first..end]} ${std.text.trim_start(raw[end..raw.len()])}"
+}
+
+/// Only count lines recognized by the diff parser. A completed edit does
+/// not imply that a separate read-back or test run occurred.
+priv fn bt_mcp_edit_result(label: str, added: u64, removed: u64, cols: u64) -> str {
+    if added == 0 && removed == 0 { return label.clone() }
+    let parts: Vec<str> = []
+    if added > 0 { parts.push(if added == 1 { "1 line added" } else { "$added lines added" }) }
+    if removed > 0 { parts.push(if removed == 1 { "1 line removed" } else { "$removed lines removed" }) }
+    let result = "$label · ${std.text.join(parts, ", ")}"
+    if std.text.str_width(result) <= cols { return result }
+    let short = "$label · +$added −$removed"
+    if std.text.str_width(short) <= cols { short } else { label.clone() }
+}
+
+/// Keep a shell command above its latest ten results. File previews start
+/// at the beginning. Count changes before wrapping or hiding any lines.
+priv fn bt_tool_block(mut rows: Vec<BtOmpRow>, event: BtOmpEvent, cols: u64, folds: BtOmpFolds) {
+    let title = if event.title.is_empty() { "Tool" } else { event.title.clone() }
+    let shell = title.starts_with("Shell") || title.starts_with("Bash")
+    let eval_code = title.starts_with("Eval")
+    let edit = title.starts_with("Edit") || title.starts_with("Write")
+    let running = event.state == "running" || event.state == "pending"
+    let lines = std.text.lines(event.text)
+    let pinned = if shell && !lines.is_empty() && lines[0].starts_with("$$ ") { 1u64 } else { 0u64 }
+    // OMP's MCP read preview counts four source lines before wrapping.
+    // Keep the expanded path unlimited and the Bash tail independent.
+    let read = title == "Read" || title.starts_with("Read · ")
+    let limit = if read { 4u64 } else if eval_code { 5u64 } else { 10u64 }
+    let mcp = folds.mcp_files && event.state == "done" && bt_tool_file(event) is .Some(_)
+    let changes = mcp && edit && !event.id.is_empty() && !event.text.is_empty()
+    let extra = if changes { 0u64 } else { lines.len().saturating_sub(limit + pinned) }
+    // Bash keeps its disclosure even when all output fits in the preview.
+    // The same choice then survives later output arriving on this call.
+    let short_file = !changes && extra == 0 && event.state == "done" && !event.text.is_empty() && bt_file_action(title)
+    let clickable = !event.id.is_empty() && (extra > 0 || changes || short_file || shell && !event.text.is_empty())
+    let open = clickable && bt_fold_open(folds, event.id, short_file || running && (edit || title.starts_with("Ask")))
+    let moving = clickable && extra > 0 && folds.disclosure.id == event.id
+    let hidden = if open || !clickable || moving { 0u64 } else { extra }
+    let head = BtOmpEvent {
+        pace: event.pace, kind: "tool", id: if clickable { event.id.clone() } else { "" },
+        title: title.clone(), state: event.state.clone(), ms: event.ms,
+        text: if hidden > 0 { "+$hidden" } else { "" },
+    }
+    let header = rows.len()
+    rows.push(BtOmpRow { role: .Event, text: title, height: 24.0, event: .Some(head), open, mcp, tool_copy: !event.text.is_empty() })
+    if changes {
+        let path = bt_tool_file(event) ?? ""
+        let action = if event.title.starts_with("Write") { "Wrote" } else { "Edited" }
+        let result = BtOmpEvent { kind: "output", state: "done" }
+        rows.push(BtOmpRow { role: .Event, text: "$action $path", height: 24.0, mcp: true, event: .Some(result) })
+        let toggle = BtOmpEvent { kind: "tool-footer", state: "done", id: event.id.clone() }
+        rows.push(BtOmpRow { role: .Event, text: "Changes", height: 24.0, mcp: true, open, event: .Some(toggle) })
+    }
+    let first = rows.len()
+    let width = cols.saturating_sub(3u64)
+    if pinned > 0 { bt_event_line(mut rows, "command", lines[0], event.state, width) }
+    let preview = hidden > 0 || moving && !open
+    let inline_expand = preview && pinned > 0
+    let more = if extra == 1 { "1 more line" } else { "$extra more lines" }
+    let footer = BtOmpEvent { kind: "tool-footer", id: event.id.clone(), state: event.state.clone() }
+    if inline_expand {
+        rows.push(BtOmpRow { role: .Event, text: more.clone(), height: 22.0, event: .Some(footer.clone()), inline_expand: true })
+    }
+    let output = rows.len()
+    // The Bash command sits in its own padded line above the tail.
+    for j in first..output {
+        if !rows[j].inline_expand { rows[j].height = 16.0 }
+    }
+    if pinned > 0 {
+        let command_end = if inline_expand { output - 2 } else { output - 1 }
+        rows[first].height += 5.0
+        if pinned < lines.len() { rows[command_end].height += if inline_expand { 10.0 } else { 20.0 } }
+    }
+    let boundary = output
+    let start = if shell { pinned + hidden } else { pinned }
+    let closed = changes && !open && folds.disclosure.id != event.id
+    let count = if closed { 0u64 } else { lines.len() - pinned - hidden }
+    let hunk = BtToolHunk {}
+    let numbered = edit && bt_tool_numbered(lines)
+    let end = if edit { lines.len() } else { start + count }
+    for i in start..end {
+        if moving && i == pinned + (if shell { extra } else { limit }) { boundary = rows.len() }
+        let (kind, gutter, skip) = if edit { bt_tool_change(mut hunk, lines[i], numbered) } else { ("output", "", 0u64) }
+        if kind == "added" { rows[header].added += 1 }
+        if kind == "removed" { rows[header].removed += 1 }
+        if i >= start + count { continue }
+        let at = rows.len()
+        let room = if gutter.is_empty() { width } else { width.saturating_sub(8u64) }
+        let line = if mcp && read && preview { bt_mcp_read_line(lines[i]) } else { lines[i][skip..lines[i].len()].clone() }
+        bt_event_line(mut rows, kind, line, event.state, room)
+        for j in at..rows.len() {
+            rows[j].mcp = mcp && read && preview
+            rows[j].height = if shell { folds.shell_pitch } else if rows[j].mcp { 20.0 } else { 16.0 }
+            rows[j].eval_code = eval_code
+            if !gutter.is_empty() { rows[j].gutter = if j == at { gutter.clone() } else { " " } }
+        }
+    }
+    if changes {
+        let summary = header + 1
+        let label = bt_mcp_edit_result(rows[summary].text, rows[header].added, rows[header].removed, width)
+        rows[summary].text = label
+    }
+    if moving {
+        let last = rows.len()
+        if shell { bt_disclosure_clip(mut rows, output, boundary, true, folds.disclosure.amount) }
+        else { bt_disclosure_clip(mut rows, boundary, last, false, folds.disclosure.amount) }
+    }
+    if rows.len() == first { bt_media_rows(mut rows, event, cols); return }
+    rows[first].first = true
+    rows[first].height += 5.0
+    if inline_expand && output < rows.len() { rows[output].fade = true }
+    if preview && !inline_expand {
+        let tail = rows.len() - 1
+        rows[tail].fade = true
+        if mcp && read && tail > output { rows[tail - 1].preview_dim = true }
+        rows.push(BtOmpRow { role: .Event, text: more, height: 28.0, event: .Some(footer), eval_code, mcp })
+    } else {
+        let last = rows.len() - 1
+        rows[last].last = true
+        rows[last].height += 10.0
+    }
+    if running {
+        let last = rows.len() - 1
+        let tip = if preview && !inline_expand { last - 1 } else { last }
+        bt_tool_rail_rows(mut rows, first, tip, event)
+    }
+    // Short file cards fold to their own header. Measure after wrapping
+    // and padding so drawing and hit testing agree throughout the slide.
+    if (short_file || changes) && clickable {
+        let last = rows.len()
+        if folds.disclosure.id == event.id { bt_disclosure_clip(mut rows, first, last, false, folds.disclosure.amount) }
+        else if !open { bt_disclosure_clip(mut rows, first, last, false, 0.0) }
+    }
+    // A tool image is a result, outside the expandable source excerpt.
+    bt_media_rows(mut rows, event, cols)
+}
+
+priv fn bt_tool_symbol(title: str) -> (str, str) {
+    if title.starts_with("Edit") || title.starts_with("Write") { return ("pencil", "✎") }
+    if title.starts_with("Eval") { return ("chevron.left.forwardslash.chevron.right", "<>") }
+    if title.starts_with("Shell") || title.starts_with("Bash") { return ("terminal", ">") }
+    if title.starts_with("Read") { return ("doc.text", "▤") }
+    if title.starts_with("Search") || title.starts_with("Grep") || title.starts_with("Find") { return ("magnifyingglass", "⌕") }
+    if title.starts_with("Ask") { return ("questionmark.bubble", "?") }
+    if title.starts_with("Fetch") || title.starts_with("Web") { return ("globe", "@") }
+    ("wrench", "◇")
+}
+
+priv fn bt_tool_header(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, at: u64, detail: BtOmpEvent) {
+    let muted = ch_role(pal, .T3)
+    let red = ch_role(pal, .Bad)
+    let running = detail.state == "running" || detail.state == "pending"
+    let failed = detail.state == "error"
+    let link = bt_tool_file(detail) is .Some(_)
+    let clickable = link || !detail.id.is_empty()
+    let style = v.style(ui.Style {
+        radius: 6.0, clip_children: true, opacity: bt_tool_entrance(detail, false),
+        hover_bg: if clickable || row.tool_copy { .Some(ch_fill(pal, 0.11, 0.07)) } else { .None },
+    })
+    v.row_ix(at, ui.Box { style, w: .Fill, h: .Fixed { pt: row.height }, align: .Center, gap: 8.0 }) { mut v =>
+        if !detail.id.is_empty() { bt_omp_button(mut v, .Fold) }
+        let status = if running { "Running" } else if failed { "Failed" } else { "Done" }
+        let elapsed = bt_tool_clock(detail.ms)
+        v.describe(bt_omp_expansion(row.open), "${row.text} · $status $elapsed")
+        let hot = v.hover_within(v.scope_id())
+        if row.mcp {
+            v.canvas("plug", ui.Size { w: 14.0, h: 14.0 }, |mut c, _| {
+                let pen = bt_mark_pen(muted, 1.2)
+                for x in [5.0f32, 9.0f32] {
+                    ui.canvas.Ctx.line(mut c, bt_mark_pt(x, 1.0), bt_mark_pt(x, 4.5), pen)
+                }
+                ui.canvas.Ctx.line(mut c, bt_mark_pt(3.5, 4.5), bt_mark_pt(10.5, 4.5), pen)
+                for x in [3.5f32, 10.5f32] {
+                    ui.canvas.Ctx.line(mut c, bt_mark_pt(x, 4.5), bt_mark_pt(x, 7.0), pen)
+                    ui.canvas.Ctx.quad_bezier(mut c, bt_mark_pt(x, 7.0), bt_mark_pt(x, 10.0), bt_mark_pt(7.0, 10.0), pen)
+                }
+                ui.canvas.Ctx.line(mut c, bt_mark_pt(7.0, 10.0), bt_mark_pt(7.0, 13.0), pen)
+            })
+        } else {
+            let (symbol, glyph) = bt_tool_symbol(row.text)
+            bt_omp_icon(mut v, symbol, glyph, if running { ch_role(pal, .Warn) } else { muted })
+        }
+        if link {
+            v.row("tool_file", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                bt_omp_button(mut v, .ToolFile)
+                v.describe(ch_selection(false), "Open ${row.text}")
+                let ink = if v.hover_within(v.scope_id()) { ch_role(pal, .Accent) } else if row.mcp { ch_role(pal, .T1) } else { ch_ink(pal) }
+                if row.mcp {
+                    let path = bt_tool_file(detail) ?? ""
+                    bt_tool_text_fx(mut v, "title", bt_mcp_name(row.text), ink, 13.0, ui.FACE_MEDIUM, detail, false, .Hug)
+                    bt_tool_text_fx(mut v, "path", "  path=${std.json.encode(path)}", muted, 13.0, ui.FACE_REGULAR, detail, false, .Fill)
+                } else {
+                    bt_tool_text_fx(mut v, "title", row.text, ink, 13.0, ui.FACE_MEDIUM, detail, false, .Fill)
+                }
+            }
+        } else {
+            bt_tool_text_fx(mut v, "title", row.text, ch_ink(pal), 13.0, ui.FACE_MEDIUM, detail, false, .Fill)
+        }
+        if running { bt_thought_mark(mut v, true, muted, detail.pace, detail.ms) }
+        if row.added > 0 && (!row.mcp || hot || row.open) { v.text("added", "+${row.added}", bt_omp_text(mut v, ch_role(pal, .ToolDiffAdded), 11.5, ui.FACE_MONO)) }
+        if row.removed > 0 && (!row.mcp || hot || row.open) { v.text("removed", "-${row.removed}", bt_omp_text(mut v, red, 11.5, ui.FACE_MONO)) }
+        if failed {
+            v.text("failure", "×", bt_omp_text(mut v, red, 16.0, ui.FACE_SEMIBOLD))
+        } else if !elapsed.is_empty() && (!row.mcp || hot) || running {
+            bt_tool_text_fx(mut v, "elapsed", if elapsed.is_empty() { "Running…" } else { elapsed }, muted, 12.0, ui.FACE_REGULAR, detail, false, .Hug)
+        }
+        bt_tool_actions(mut v, pal, row, detail, hot)
+    }
+}
+
+priv fn bt_eval_word(b: u8) -> bool {
+    b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
+}
+
+/// Tint only visible Eval rows. Keep punctuation, spaces and multibyte
+/// characters together in the unstyled spans between tokens.
+priv fn bt_eval_line(mut v: ui.View<BtMsg>, pal: ChPalette, text: str, ink: ui.Color) {
+    let plain = 0u64
+    let i = 0u64
+    while i < text.len() {
+        let start = i
+        let b = text.byte(i)
+        i += 1
+        let color = ink
+        if b == '#' || b == '/' && i < text.len() && text.byte(i) == '/' {
+            color = ch_role(pal, .SyntaxComment)
+            i = text.len()
+        } else if b == '\'' || b == '"' || b == '`' {
+            while i < text.len() {
+                let next = text.byte(i)
+                i += 1
+                if next == b { break }
+                if next == '\\' && i < text.len() { i += 1 }
+            }
+            color = ch_role(pal, .SyntaxString)
+        } else if bt_eval_word(b) {
+            while i < text.len() && bt_eval_word(text.byte(i)) { i += 1 }
+            let word = text[start..i]
+            match word {
+                "import" | "from" | "as" | "for" | "in" | "if" | "else" | "def" | "return" | "with" | "const" | "let" | "await" | "async" | "function" => color = ch_role(pal, .SyntaxKeyword),
+                _ => {
+                    if b >= '0' && b <= '9' { color = ch_role(pal, .SyntaxNumber) }
+                    else if i < text.len() && text.byte(i) == '(' { color = ch_role(pal, .SyntaxFunction) }
+                    else { continue }
+                },
+            }
+        } else { continue }
+        if start > plain { v.text("plain$start", text[plain..start].clone(), bt_omp_text(mut v, ink, 13.0, ui.FACE_MONO)) }
+        v.text("token$start", text[start..i].clone(), bt_omp_text(mut v, color, 13.0, ui.FACE_MONO))
+        plain = i
+    }
+    if plain < text.len() { v.text("tail", text[plain..text.len()].clone(), bt_omp_text(mut v, ink, 13.0, ui.FACE_MONO)) }
+}
+
+/// OMP's event stores a shell prompt before the command for text exports.
+/// Hide only that marker in the styled card and keep the event intact for Copy.
+priv fn bt_shell_source(text: str, first: bool) -> str {
+    if first && text.starts_with("$$ ") { text[2u64..text.len()].clone() } else { text.clone() }
+}
+
+priv fn bt_shell_line(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, detail: BtOmpEvent, ink: ui.Color) {
+    let text = bt_shell_source(row.text, row.first)
+    let op = ch_role(pal, .T3)
+    let start = 0u64
+    let i = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 39u8 || b == 34u8 || b == 92u8 { break }
+        if b != '&' && b != '|' && b != ';' { i += 1; continue }
+        if start < i { bt_tool_text_fx(mut v, "source$start", text[start..i], ink, 13.0, ui.FACE_MONO, detail, true, .Hug) }
+        let end = i + 1
+        while end < text.len() && text.byte(end) == b { end += 1 }
+        bt_tool_text_fx(mut v, "operator$i", text[i..end], op, 13.0, ui.FACE_MONO, detail, true, .Hug)
+        start = end
+        i = end
+    }
+    if start < text.len() { bt_tool_text_fx(mut v, "tail", text[start..text.len()], ink, 13.0, ui.FACE_MONO, detail, true, .Hug) }
+}
+
+/// Each visible row paints its own section of the rail. Interior edges stay
+/// square even when a block fills more than one screen.
+priv fn bt_tool_row(mut v: ui.View<BtMsg>, pal: ChPalette, row: BtOmpRow, at: u64, detail: BtOmpEvent) {
+    if detail.kind == "tool" { bt_tool_header(mut v, pal, row, at, detail); return }
+    if row.picture is .Some(pic) {
+        v.row_ix(at, ui.Box { w: .Fill, h: .Fixed { pt: row.height }, align: .Center }) { mut v =>
+            bt_media_view(mut v, pal, pic, row.height)
+        }
+        return
+    }
+    let footer = detail.kind == "tool-footer"
+    let failed = detail.state == "error"
+    let changes = footer && row.mcp && row.text == "Changes"
+    let rail = if row.mcp { ch_fill(pal, 0.38, 0.32) } else if detail.state == "running" || detail.state == "pending" { ch_role(pal, .Warn) } else if failed { ch_role(pal, .Bad) } else { ch_role(pal, .Ok) }
+    let bg = if detail.kind == "added" { ch_tint(pal, .ToolDiffAdded, 0.20, 0.16) }
+        else if detail.kind == "removed" { ch_tint(pal, .ToolDiffRemoved, 0.20, 0.16) }
+        else { bt_ground_or(pal.look.skin.card_bg, ch_role(pal, .Bg4)) }
+    let style = v.style(ui.Style {
+        radii: .Some(ui.CornerRadii { tr: if row.first { 6.0 } else { 0.0 }, br: if row.last || footer && !row.inline_expand { 6.0 } else { 0.0 } }),
+        // Let the active halo extend left of the rail. Its text still clips
+        // to the line, including wide glyphs at the right edge.
+        clip_children: detail.state != "running" && detail.state != "pending", bg: if row.mcp { .None } else { .Some(bg) }, opacity: bt_tool_entrance(detail, true),
+        hover_bg: if footer { .Some(ch_fill(pal, 0.12, 0.10)) } else { .None },
+    })
+    v.row_ix(at, ui.Box { style, w: .Fill, h: .Fixed { pt: row.height }, gap: 14.0, align: .Center }) { mut v =>
+        if footer {
+            bt_omp_button(mut v, .Fold)
+            if changes { v.describe(bt_omp_expansion(row.open), "Changes · Control O") }
+            else { v.describe(ch_selection(false), if row.inline_expand || row.eval_code { "Expand · ${row.text}" } else { "${row.text} · Show all · Control O" }) }
+        }
+        if row.mcp && footer && !changes { v.spacer("rail", .Fixed { pt: 8.0 }, .Fill) }
+        else { bt_tool_rail(mut v, row, rail, ch_fill(pal, 0.22, 0.23), detail.pace, detail.ms) }
+        if footer {
+            let muted = ch_role(pal, .T3)
+            let hot = v.hover_within(v.scope_id())
+            let ink = if hot { ch_ink(pal) } else { ch_role(pal, .T1) }
+            if changes {
+                v.col("change_control", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.rect("divider", ui.Box { w: .Fill, h: .Fixed { pt: 0.75 }, style: v.style(ui.Style { bg: .Some(ch_fill(pal, 0.19, 0.12)) }) })
+                    v.row("toggle", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                        bt_event_disclosure(mut v, pal, row.open, hot, muted)
+                        v.text("changes", row.text.clone(), bt_omp_text(mut v, if hot { ink } else { muted }, 12.0, ui.FACE_REGULAR))
+                    }
+                }
+            } else if row.inline_expand || row.eval_code {
+                v.row("expand", ui.Box { w: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
+                    v.text("action", "Expand", bt_omp_text(mut v, ink, 12.0, ui.FACE_MEDIUM))
+                    bt_omp_icon(mut v, "chevron.down", "⌄", muted)
+                }
+            } else if row.mcp {
+                v.row("more", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    v.text("count", "${row.text}  ·  Show all", bt_omp_text(mut v, if hot { ink } else { muted }, 12.0, ui.FACE_REGULAR))
+                    v.text("shortcut", if std.os.target() is .MacOs { "⌃O" } else { "Ctrl+O" }, bt_omp_text(mut v, muted, 11.5, ui.FACE_REGULAR))
+                }
+            } else {
+                v.text("count", "${row.text}  ·", bt_omp_text(mut v, muted, 11.5, ui.FACE_REGULAR))
+                v.text("action", "Show all", bt_omp_text(mut v, ink, 11.5, ui.FACE_MEDIUM))
+                v.text("shortcut", if std.os.target() is .MacOs { "⌃O" } else { "Ctrl+O" }, bt_omp_text(mut v, muted, 11.0, ui.FACE_REGULAR))
+            }
+        } else {
+            let tint = if row.mcp { ch_role(pal, .T3) } else if detail.kind == "added" { ch_role(pal, .ToolDiffAdded) }
+                else if detail.kind == "command" { ch_role(pal, .SyntaxFunction) }
+                else if detail.kind == "removed" || failed { ch_role(pal, .Bad) }
+                else { ch_role(pal, .T1) }
+            let command = detail.kind == "command"
+            let top = if !row.first { 0.0 } else if command { 10.0 } else { 5.0 }
+            let bottom = if command { std.f32.max(0.0, row.height - top - 16.0) } else if row.last { 10.0 } else { 0.0 }
+            let pad = ui.Insets { left: 0.0, right: 6.0, top, bottom }
+            let line_style = v.style(ui.Style { clip_children: true, opacity: if row.fade && row.mcp { 0.025 } else if row.fade { 0.46 } else if row.mcp && row.preview_dim { 0.38 } else { 1.0 } })
+            v.row("line", ui.Box { w: .Fill, h: .Fill, align: .Center, pad, style: line_style }) { mut v =>
+                if !row.gutter.is_empty() {
+                    let number = if detail.kind == "output" { bt_ink_or(pal.look.skin.gutter, ch_role(pal, .T4)) } else { tint }
+                    let gutter = v.style(ui.Style { color: .Some(number), font: ui.Font.sized(11.5, ui.FACE_MONO), text_align: .Some(.Right), text_trim: .Cap })
+                    v.text_box("gutter", "${row.gutter}  ", .Fixed { pt: 56.0 }, .Hug, gutter)
+                }
+                if row.mcp { v.text_box("body", row.text.clone(), .Fill, .Hug, bt_omp_text(mut v, tint, 13.0, ui.FACE_REGULAR)) }
+                else if command { bt_shell_line(mut v, pal, row, detail, tint) }
+                else if row.eval_code && !failed { bt_eval_line(mut v, pal, row.text, tint) }
+                else { bt_tool_text_fx(mut v, "body", row.text, tint, 13.0, ui.FACE_MONO, detail, true, .Hug) }
+            }
+        }
+    }
+}

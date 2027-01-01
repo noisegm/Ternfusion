@@ -1,0 +1,645 @@
+/// The half of a theme's sheet that shapes the interface: gradients, rings,
+/// shadows and the colours of headings and code. A sheet names the parts with
+/// Tern's own selectors. The parts are painted as meshes with a colour for each
+/// corner, mixed as a browser mixes them.
+namespace bterm
+
+priv const BT_STOPS: u64 = 8u64
+priv const BT_LAYERS: u64 = 5u64
+priv const BT_GLOWS: u64 = 6u64
+/// A stop whose place the sheet leaves open.
+priv const BT_STOP_OPEN: f32 = -9.0f32
+
+/// A colour of a sheet with its opacity; the channels count to 255.
+@derive(Copy)
+priv struct BtTint { r: f32 = 0.0f32, g: f32 = 0.0f32, b: f32 = 0.0f32, a: f32 = 0.0f32 }
+
+@derive(Copy)
+priv enum BtLayerKind { Linear, Radial, Picture }
+
+@derive(Copy)
+priv struct BtLayer {
+    kind: BtLayerKind = BtLayerKind.Linear,
+    angle: f32 = 180.0f32,
+    /// The ellipse and its centre, in parts of the box.
+    rx: f32 = 0.7071f32, ry: f32 = 0.7071f32, cx: f32 = 0.5f32, cy: f32 = 0.5f32,
+    count: u64 = 0u64,
+    at: [f32; 8] = [0.0f32; 8],
+    ink: [BtTint; 8] = [BtTint {}; 8],
+}
+
+/// One shadow of `box-shadow`.
+@derive(Copy)
+priv struct BtGlow { inset: bool = false, dx: f32 = 0.0f32, dy: f32 = 0.0f32, blur: f32 = 0.0f32, spread: f32 = 0.0f32, ink: BtTint = BtTint {} }
+
+/// How a sheet paints one part. The first layer and the first shadow lie on top.
+@derive(Copy)
+priv struct BtFace {
+    painted: bool = false,
+    fill: BtTint = BtTint {},
+    layers: [BtLayer; 5] = [BtLayer {}; 5],
+    layer_count: u64 = 0u64,
+    glows: [BtGlow; 6] = [BtGlow {}; 6],
+    glow_count: u64 = 0u64,
+    ink: Option<ui.terminal.Srgb> = .None,
+    /// Where the picture of a layer lies: the place of the free room, and its height, in parts of the box.
+    pic_x: f32 = 0.5f32, pic_y: f32 = 0.5f32, pic_h: f32 = 1.0f32,
+}
+
+@derive(Copy)
+priv enum BtPart { Bar, Tab, Page, User, Editor, Gloss, Send, Stop, StopMark, Model }
+
+/// Everything a sheet's rules say.
+@derive(Copy)
+priv struct BtSkin {
+    bar: BtFace = BtFace {}, tab: BtFace = BtFace {}, page: BtFace = BtFace {}, user: BtFace = BtFace {},
+    editor: BtFace = BtFace {}, gloss: BtFace = BtFace {}, send: BtFace = BtFace {}, stop: BtFace = BtFace {},
+    stop_mark: BtFace = BtFace {}, model: BtFace = BtFace {},
+    strong: Option<ui.terminal.Srgb> = .None, heading: Option<ui.terminal.Srgb> = .None,
+    code: Option<ui.terminal.Srgb> = .None, code_bg: Option<BtTint> = .None,
+    block: Option<ui.terminal.Srgb> = .None, block_bg: Option<BtTint> = .None,
+    card_bg: Option<BtTint> = .None, gutter: Option<ui.terminal.Srgb> = .None, live: Option<ui.terminal.Srgb> = .None,
+    hint: Option<ui.terminal.Srgb> = .None, usage: Option<ui.terminal.Srgb> = .None,
+    model_first: Option<ui.terminal.Srgb> = .None, model_last: Option<ui.terminal.Srgb> = .None,
+    /// The message box's own shades of text, and its context line.
+    ed_t2: Option<ui.terminal.Srgb> = .None, ed_t3: Option<ui.terminal.Srgb> = .None, ed_t4: Option<ui.terminal.Srgb> = .None,
+    rail: Option<BtTint> = .None, rail_fill: Option<ui.terminal.Srgb> = .None,
+    /// The page's picture as it is uploaded, and its size in pixels.
+    picture: ui.ImageId = ui.ImageId { raw: 0u32 }, picture_w: f32 = 0.0f32, picture_h: f32 = 0.0f32,
+}
+
+// ---------------------------------------------------------------- reading
+
+/// The sheet without its comments and without the bytes of its pictures.
+priv fn bt_css_lean(source: str) -> str {
+    if !source.contains("/*") && !source.contains("url(") { return source.clone() }
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < source.len() {
+        let rest = source[i..source.len()]
+        let note: u64 = std.text.find(rest, "/*") ?? rest.len()
+        let link: u64 = std.text.find(rest[0u64..note], "url(") ?? rest.len()
+        if link < note {
+            out.push(rest[0u64..link])
+            out.push("url(picture)")
+            let end: u64 = std.text.find(rest[link..rest.len()], ")") ?? return out
+            i += link + end + 1u64
+        } else if note < rest.len() {
+            out.push(rest[0u64..note])
+            let end: u64 = std.text.find(rest[note..rest.len()], "*/") ?? return out
+            i += note + end + 2u64
+        } else {
+            out.push(rest)
+            break
+        }
+    }
+    out
+}
+
+/// The parts of `text` between `mark`s that stand in no bracket and no quote. A
+/// space as the mark stands for any white space.
+priv fn bt_css_split(text: str, mark: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0u64
+    let depth: u64 = 0u64
+    let quote: u8 = 0u8
+    for i in 0u64..text.len() {
+        let b: u8 = text.byte(i)
+        if quote != 0u8 { if b == quote { quote = 0u8 }; continue }
+        if b == '"' || b == '\'' { quote = b; continue }
+        if b == '(' || b == '[' { depth += 1u64; continue }
+        if b == ')' || b == ']' { if depth > 0u64 { depth -= 1u64 }; continue }
+        if depth > 0u64 || !(b == mark || mark == ' ' && (b == '\n' || b == '\t' || b == '\r')) { continue }
+        let part: str = text[from..i].trim().clone()
+        if !part.is_empty() { out.push(part) }
+        from = i + 1u64
+    }
+    let last: str = text[from..text.len()].trim().clone()
+    if !last.is_empty() { out.push(last) }
+    out
+}
+
+/// A number with its unit cut off: `46%`, `-2px`, `.5`.
+priv fn bt_css_number(raw: str) -> Option<f32> {
+    let end: u64 = 0u64
+    while end < raw.len() && (raw.byte(end) >= '0' && raw.byte(end) <= '9' || raw.byte(end) == '.' || end == 0u64 && (raw.byte(end) == '-' || raw.byte(end) == '+')) { end += 1u64 }
+    let cut: str = raw[0u64..end].clone().replace("+", "")
+    if cut.starts_with(".") { cut = "0$cut" }
+    if cut.starts_with("-.") { cut = "-0${cut[1u64..cut.len()]}" }
+    let n: f64 = std.num.parse_f64(cut) ?? return .None
+    .Some(n.to_f32())
+}
+
+/// `46%` or `.46` as a part of one.
+priv fn bt_css_part(raw: str) -> Option<f32> {
+    let n: f32 = bt_css_number(raw) ?? return .None
+    .Some(if raw.ends_with("%") { n / 100.0f32 } else { n })
+}
+
+/// The value of a variable, or the value itself.
+priv fn bt_css_value(value: str, vars: [(str, str)]) -> str {
+    let out: str = value.trim().clone()
+    for _ in 0u64..5u64 {
+        if !out.starts_with("var(") { break }
+        let parts: Vec<str> = bt_css_split(bt_css_inside(out, "var("), ',')
+        if parts.is_empty() { return "" }
+        let next: str = if parts.len() > 1u64 { parts[1u64].clone() } else { "" }
+        for (name, said) in vars { if name == parts[0u64] { next = said.trim().clone() } }
+        out = next
+    }
+    out
+}
+
+/// A colour with the opacity the sheet gives it.
+priv fn bt_css_tint(raw: str, vars: [(str, str)]) -> Option<BtTint> {
+    let value: str = bt_css_value(raw, vars)
+    if value == "transparent" { return .Some(BtTint {}) }
+    if value == "white" { return .Some(BtTint { r: 255.0f32, g: 255.0f32, b: 255.0f32, a: 1.0f32 }) }
+    if value == "black" { return .Some(BtTint { a: 1.0f32 }) }
+    let alpha: f32 = 1.0f32
+    let solid: str = value.clone()
+    if value.starts_with("rgb(") || value.starts_with("rgba(") {
+        let said: Vec<str> = bt_css_split(value[(std.text.find(value, "(") ?? 0u64) + 1u64..value.len() - 1u64].clone().replace(",", " ").replace("/", " "), ' ')
+        if said.len() > 3u64 { alpha = bt_css_part(said[3u64]) ?? 1.0f32 }
+    } else if value.starts_with("#") && value.len() == 9u64 {
+        let end: str = value[7u64..9u64].clone()
+        let full: ui.terminal.Srgb = bt_theme_color("#$end$end$end") ?? return .None
+        alpha = full.r.to_f32() / 255.0f32
+        solid = value[0u64..7u64].clone()
+    }
+    let c: ui.terminal.Srgb = bt_css_color(solid, vars, 0u64) ?? return .None
+    .Some(BtTint { r: c.r.to_f32(), g: c.g.to_f32(), b: c.b.to_f32(), a: std.f32.max(0.0, std.f32.min(1.0, alpha)) })
+}
+
+/// The stops of a gradient. A place left open is shared out evenly.
+priv fn bt_css_stops(mut l: BtLayer, parts: [str], vars: [(str, str)]) {
+    for part in parts {
+        let words: Vec<str> = bt_css_split(part, ' ')
+        if words.is_empty() { continue }
+        let c: BtTint = bt_css_tint(words[0u64], vars) ?? continue
+        if words.len() < 2u64 {
+            if l.count < BT_STOPS { l.at[l.count] = BT_STOP_OPEN; l.ink[l.count] = c; l.count += 1u64 }
+        }
+        for k in 1u64..words.len() {
+            if l.count < BT_STOPS { l.at[l.count] = bt_css_part(words[k]) ?? BT_STOP_OPEN; l.ink[l.count] = c; l.count += 1u64 }
+        }
+    }
+    if l.count == 0u64 { return }
+    if l.at[0u64] == BT_STOP_OPEN { l.at[0u64] = 0.0f32 }
+    if l.at[l.count - 1u64] == BT_STOP_OPEN { l.at[l.count - 1u64] = 1.0f32 }
+    let i: u64 = 1u64
+    while i < l.count {
+        if l.at[i] != BT_STOP_OPEN { i += 1u64; continue }
+        let to: u64 = i
+        while l.at[to] == BT_STOP_OPEN { to += 1u64 }
+        let (a, b): (f32, f32) = (l.at[i - 1u64], l.at[to])
+        for k in i..to { l.at[k] = a + (b - a) * (k - i + 1u64).to_f32() / (to - i + 1u64).to_f32() }
+        i = to
+    }
+}
+
+priv fn bt_css_side(word: str) -> Option<f32> {
+    match word {
+        "left" | "top" => .Some(0.0f32), "center" => .Some(0.5f32), "right" | "bottom" => .Some(1.0f32),
+        _ => if word.ends_with("%") { bt_css_part(word) } else { .None },
+    }
+}
+
+/// One layer of `background`.
+priv fn bt_css_layer(value: str, vars: [(str, str)]) -> Option<BtLayer> {
+    if value.starts_with("url(") { return .Some(BtLayer { kind: .Picture }) }
+    let round: bool = value.starts_with("radial-gradient(")
+    if !round && !value.starts_with("linear-gradient(") || !value.ends_with(")") { return .None }
+    let parts: Vec<str> = bt_css_split(value[16u64..value.len() - 1u64], ',')
+    if parts.len() < 2u64 { return .None }
+    let l: BtLayer = BtLayer { kind: if round { .Radial } else { .Linear } }
+    let lead: Vec<str> = bt_css_split(parts[0u64], ' ')
+    let told: bool = bt_css_tint(lead[0u64], vars) is .None
+    if told && !round {
+        if parts[0u64].ends_with("deg") { l.angle = bt_css_number(parts[0u64]) ?? 180.0f32 }
+        else {
+            l.angle = match parts[0u64] {
+                "to top" => 0.0f32, "to right" => 90.0f32, "to left" => 270.0f32,
+                "to top right" | "to right top" => 45.0f32, "to bottom right" | "to right bottom" => 135.0f32,
+                "to bottom left" | "to left bottom" => 225.0f32, "to top left" | "to left top" => 315.0f32,
+                _ => 180.0f32,
+            }
+        }
+    } else if told {
+        let sizes: Vec<f32> = []
+        let sides: Vec<f32> = []
+        let after: bool = false
+        for w in lead {
+            if w == "at" { after = true; continue }
+            if after { sides.push(bt_css_side(w) ?? 0.5f32) }
+            else if w.ends_with("%") { sizes.push(bt_css_part(w) ?? 0.5f32) }
+        }
+        if sizes.len() > 1u64 { l.rx = sizes[0u64]; l.ry = sizes[1u64] }
+        if sides.len() > 0u64 { l.cx = sides[0u64] }
+        if sides.len() > 1u64 { l.cy = sides[1u64] }
+        if sizes.len() < 2u64 {
+            // As far as the furthest corner, in the shape of the furthest sides.
+            l.rx = std.f32.max(l.cx, 1.0f32 - l.cx) * 1.41421f32
+            l.ry = std.f32.max(l.cy, 1.0f32 - l.cy) * 1.41421f32
+        }
+    }
+    bt_css_stops(mut l, parts[if told { 1u64 } else { 0u64 }..parts.len()], vars)
+    if l.count == 0u64 { return .None }
+    .Some(l)
+}
+
+/// `background`, `background-image` or `background-color`.
+priv fn bt_css_ground(mut f: BtFace, key: str, raw: str, vars: [(str, str)]) {
+    let value: str = bt_css_value(raw, vars)
+    if key != "background-image" { f.fill = BtTint {} }
+    if key != "background-color" { f.layer_count = 0u64 }
+    f.painted = true
+    for part in bt_css_split(value, ',') {
+        if bt_css_layer(part, vars) is .Some(l) {
+            if f.layer_count < BT_LAYERS { f.layers[f.layer_count] = l; f.layer_count += 1u64 }
+        } else {
+            for w in bt_css_split(part, ' ') { if bt_css_tint(w, vars) is .Some(c) { f.fill = c } }
+        }
+    }
+}
+
+priv fn bt_css_glows(mut f: BtFace, raw: str, vars: [(str, str)]) {
+    f.glow_count = 0u64
+    for part in bt_css_split(bt_css_value(raw, vars), ',') {
+        let g: BtGlow = BtGlow {}
+        let n: u64 = 0u64
+        let inked: bool = false
+        for w in bt_css_split(part, ' ') {
+            if w == "inset" { g.inset = true; continue }
+            if (w.byte(0u64) >= '0' && w.byte(0u64) <= '9') || w.byte(0u64) == '-' || w.byte(0u64) == '.' {
+                let px: f32 = bt_css_number(w) ?? 0.0f32
+                if n == 0u64 { g.dx = px } else if n == 1u64 { g.dy = px } else if n == 2u64 { g.blur = std.f32.max(0.0, px) } else { g.spread = px }
+                n += 1u64
+            } else if bt_css_tint(w, vars) is .Some(c) { g.ink = c; inked = true }
+        }
+        if n >= 2u64 && inked && f.glow_count < BT_GLOWS { f.glows[f.glow_count] = g; f.glow_count += 1u64 }
+    }
+}
+
+/// The part a selector of Tern's names.
+priv fn bt_css_place(selector: str) -> Option<BtPart> {
+    if selector == "#tabbar" { return .Some(.Bar) }
+    if selector == "#tabbar .tt.on" { return .Some(.Tab) }
+    if selector.ends_with(".tn-pane .tn-body") { return .Some(.Page) }
+    if selector.contains("[data-role='omp.user']") && selector.ends_with(".sf-card-body") { return .Some(.User) }
+    if selector.ends_with("[data-role='omp.editor']") { return .Some(.Editor) }
+    if selector.ends_with("[data-role='omp.editor']::before") { return .Some(.Gloss) }
+    if selector.ends_with("[data-role='omp.composer.send']") { return .Some(.Send) }
+    if selector.ends_with("[data-role='omp.composer.stop']") { return .Some(.Stop) }
+    if selector.ends_with("[data-role='omp.composer.stop']::before") { return .Some(.StopMark) }
+    if selector.ends_with("[data-role='omp.composer.model']") { return .Some(.Model) }
+    .None
+}
+
+priv fn bt_css_face(mut f: BtFace, said: [(str, str)], vars: [(str, str)]) {
+    for (key, value) in said {
+        if key == "background" || key == "background-image" || key == "background-color" { bt_css_ground(mut f, key, value, vars) }
+        else if key == "box-shadow" { f.painted = true; bt_css_glows(mut f, value, vars) }
+        else if key == "color" { f.ink = bt_css_color(value, vars, 0u64) }
+    }
+    let at: u64 = f.layer_count
+    for i in 0u64..f.layer_count { if f.layers[i].kind is .Picture { at = i } }
+    if at == f.layer_count { return }
+    for (key, value) in said {
+        let parts: Vec<str> = bt_css_split(value, ',')
+        if parts.is_empty() { continue }
+        let words: Vec<str> = bt_css_split(parts[at % parts.len()], ' ')
+        if key == "background-position" {
+            f.pic_x = bt_css_side(words[0u64]) ?? 0.5f32
+            f.pic_y = if words.len() > 1u64 { bt_css_side(words[1u64]) ?? 0.5f32 } else { 0.5f32 }
+        } else if key == "background-size" && words.len() == 2u64 && words[0u64] == "auto" {
+            f.pic_h = bt_css_part(words[1u64]) ?? 1.0f32
+        }
+    }
+}
+
+/// Colours a rule gives to text and grounds that are not painted as a part.
+priv fn bt_css_colors(mut s: BtSkin, selector: str, said: [(str, str)], vars: [(str, str)]) {
+    let ink: Option<ui.terminal.Srgb> = .None
+    let bg: Option<BtTint> = .None
+    for (key, value) in said {
+        if key == "color" { ink = bt_css_color(value, vars, 0u64) }
+        if key == "background" || key == "background-color" { bg = bt_css_tint(value, vars) }
+        if selector.ends_with("[data-role='omp.editor']") {
+            let own: Option<ui.terminal.Srgb> = bt_css_color(value, vars, 0u64)
+            match key { "--t2" => s.ed_t2 = own, "--t3" => s.ed_t3 = own, "--t4" => s.ed_t4 = own, _ => {} }
+        }
+        if selector.contains("'omp.composer.context'") {
+            if key == "--ctx-rail" { s.rail = bt_css_tint(value, vars) }
+            if key == "--ctx-fill" { s.rail_fill = bt_css_color(value, vars, 0u64) }
+        }
+    }
+    let marked: bool = selector.contains(".sf-md ")
+    if ink is .Some(_) {
+        if marked && (selector.ends_with(" strong") || selector.ends_with(".sf-t-strong")) { s.strong = ink }
+        if marked && (selector.ends_with(" h1") || selector.ends_with(" h2") || selector.ends_with(" h3")) { s.heading = ink }
+        if marked && selector.contains(".sf-md code") { s.code = ink }
+        if selector.ends_with(".sf-code") { s.block = ink }
+        if selector.ends_with(".sf-gut") { s.gutter = ink }
+        if selector.ends_with(".sf-ed-ph") { s.hint = ink }
+        if selector.contains("'omp.composer.usage'") { s.usage = ink }
+        if selector.contains("'omp.composer.model'") && selector.ends_with(".sf-icon:first-child") { s.model_first = ink }
+        if selector.contains("'omp.composer.model'") && selector.ends_with(".sf-icon:last-child") { s.model_last = ink }
+    }
+    if bg is .Some(c) {
+        if marked && selector.contains(".sf-md code") { s.code_bg = bg }
+        if selector.ends_with(".sf-code") { s.block_bg = bg }
+        if selector.contains(".sf-card:not(") { s.card_bg = bg }
+        if selector.ends_with(".sf-agent-g .live") { s.live = .Some(bt_tint_rgb(c)) }
+    }
+}
+
+/// The rules of a lean sheet. A later rule wins, as in a browser.
+priv fn bt_css_skin(source: str, vars: [(str, str)]) -> BtSkin {
+    let out: BtSkin = BtSkin {}
+    for rule in std.text.split(source.clone().replace("\"", "'"), "}") {
+        let parts: Vec<str> = std.text.split(rule, "{")
+        if parts.len() < 2u64 { continue }
+        let said: Vec<(str, str)> = []
+        for line in bt_css_split(parts[parts.len() - 1u64], ';') {
+            let at: u64 = std.text.find(line, ":") ?? continue
+            said.push((line[0u64..at].trim().clone(), line[at + 1u64..line.len()].trim().clone()))
+        }
+        // An `@import` line may stand before the selector.
+        let lines: Vec<str> = bt_css_split(parts[parts.len() - 2u64], ';')
+        if lines.is_empty() || said.is_empty() { continue }
+        for raw in bt_css_split(lines[lines.len() - 1u64], ',') {
+            let selector: str = std.text.join(bt_css_split(raw, ' '), " ")
+            bt_css_colors(mut out, selector, said.view_of(), vars)
+            match bt_css_place(selector) {
+                .Some(.Bar) => bt_css_face(mut out.bar, said.view_of(), vars),
+                .Some(.Tab) => bt_css_face(mut out.tab, said.view_of(), vars),
+                .Some(.Page) => bt_css_face(mut out.page, said.view_of(), vars),
+                .Some(.User) => bt_css_face(mut out.user, said.view_of(), vars),
+                .Some(.Editor) => bt_css_face(mut out.editor, said.view_of(), vars),
+                .Some(.Gloss) => bt_css_face(mut out.gloss, said.view_of(), vars),
+                .Some(.Send) => bt_css_face(mut out.send, said.view_of(), vars),
+                .Some(.Stop) => bt_css_face(mut out.stop, said.view_of(), vars),
+                .Some(.StopMark) => bt_css_face(mut out.stop_mark, said.view_of(), vars),
+                .Some(.Model) => bt_css_face(mut out.model, said.view_of(), vars),
+                .None => {},
+            }
+        }
+    }
+    // The gloss of the message box lies over its own layers.
+    if out.gloss.painted && out.editor.painted {
+        let own: BtFace = out.editor
+        for i in 0u64..std.num.min(BT_LAYERS, out.gloss.layer_count + own.layer_count) {
+            out.editor.layers[i] = if i < out.gloss.layer_count { out.gloss.layers[i] } else { own.layers[i - out.gloss.layer_count] }
+        }
+        out.editor.layer_count = std.num.min(BT_LAYERS, out.gloss.layer_count + own.layer_count)
+    }
+    out
+}
+
+// ---------------------------------------------------------------- mixing
+
+priv fn bt_byte(n: f32) -> u8 { std.f32.floor(std.f32.max(0.0, std.f32.min(255.0, n)) + 0.5f32).to_u64().to_u8() }
+
+priv fn bt_tint_rgb(c: BtTint) -> ui.terminal.Srgb { ui.terminal.Srgb { r: bt_byte(c.r), g: bt_byte(c.g), b: bt_byte(c.b) } }
+
+priv fn bt_tint_ui(c: BtTint, alpha: f32) -> ui.Color { ui.Color.srgb(bt_byte(c.r), bt_byte(c.g), bt_byte(c.b), c.a * alpha) }
+
+priv fn bt_tint_of(c: ui.terminal.Srgb) -> BtTint { BtTint { r: c.r.to_f32(), g: c.g.to_f32(), b: c.b.to_f32(), a: 1.0f32 } }
+
+/// `top` over `under`, in encoded sRGB.
+priv fn bt_tint_over(top: BtTint, under: BtTint) -> BtTint {
+    let a: f32 = top.a + under.a * (1.0f32 - top.a)
+    if a <= 0.0f32 { return BtTint {} }
+    let (p, q): (f32, f32) = (top.a / a, under.a * (1.0f32 - top.a) / a)
+    BtTint { r: top.r * p + under.r * q, g: top.g * p + under.g * q, b: top.b * p + under.b * q, a }
+}
+
+/// Between two stops the colours mix with their opacity counted in.
+priv fn bt_tint_mix(x: BtTint, y: BtTint, t: f32) -> BtTint {
+    let a: f32 = x.a + (y.a - x.a) * t
+    if a <= 0.0f32 { return BtTint {} }
+    let (p, q): (f32, f32) = (x.a * (1.0f32 - t) / a, y.a * t / a)
+    BtTint { r: x.r * p + y.r * q, g: x.g * p + y.g * q, b: x.b * p + y.b * q, a }
+}
+
+priv fn bt_layer_at(l: BtLayer, x: f32, y: f32, w: f32, h: f32) -> BtTint {
+    if l.kind is .Picture || l.count == 0u64 { return BtTint {} }
+    let t: f32 = 0.0f32
+    if l.kind is .Radial {
+        let dx: f32 = (x - l.cx * w) / std.f32.max(0.01, l.rx * w)
+        let dy: f32 = (y - l.cy * h) / std.f32.max(0.01, l.ry * h)
+        t = std.f32.sqrt(dx * dx + dy * dy)
+    } else {
+        let rad: f32 = l.angle * 0.017453292f32
+        let (s, c): (f32, f32) = (std.f32.sin(rad), std.f32.cos(rad))
+        let long: f32 = std.f32.abs(w * s) + std.f32.abs(h * c)
+        t = ((x - w * 0.5f32) * s - (y - h * 0.5f32) * c) / std.f32.max(0.01, long) + 0.5f32
+    }
+    if t <= l.at[0u64] { return l.ink[0u64] }
+    for i in 1u64..l.count {
+        if t <= l.at[i] {
+            let room: f32 = l.at[i] - l.at[i - 1u64]
+            return if room <= 0.0f32 { l.ink[i] } else { bt_tint_mix(l.ink[i - 1u64], l.ink[i], (t - l.at[i - 1u64]) / room) }
+        }
+    }
+    l.ink[l.count - 1u64]
+}
+
+/// The layers down to `below` and the ground under them, at one point.
+priv fn bt_face_at(f: BtFace, ground: BtTint, below: u64, x: f32, y: f32, w: f32, h: f32) -> BtTint {
+    let out: BtTint = ground
+    let i: u64 = std.num.min(below, f.layer_count)
+    while i > 0u64 { i -= 1u64; out = bt_tint_over(bt_layer_at(f.layers[i], x, y, w, h), out) }
+    out
+}
+
+// ---------------------------------------------------------------- painting
+
+/// The lines a mesh needs along one side: even steps, and every place where an
+/// upright gradient turns.
+priv fn bt_face_lines(f: BtFace, long: f32, step: f32, most: u64, upright: bool) -> Vec<f32> {
+    let out: Vec<f32> = [0.0f32, long]
+    let bare: bool = true
+    for i in 0u64..f.layer_count {
+        let l: BtLayer = f.layers[i]
+        if l.kind is .Picture { continue }
+        let straight: bool = l.kind is .Linear && (l.angle == 180.0f32 || l.angle == 0.0f32)
+        if straight && !upright { continue }
+        bare = false
+        if !straight { continue }
+        for k in 0u64..l.count {
+            let at: f32 = long * if l.angle == 0.0f32 { 1.0f32 - l.at[k] } else { l.at[k] }
+            if at > 0.0f32 && at < long { out.push(at) }
+        }
+    }
+    if !bare {
+        let n: u64 = std.num.min(most, std.num.max(2u64, (long / step).to_u64() + 1u64))
+        for k in 1u64..n { out.push(long * k.to_f32() / n.to_f32()) }
+    }
+    out.sort_by { a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let kept: Vec<f32> = []
+    for at in out { if kept.is_empty() || at - kept[kept.len() - 1u64] > 0.02f32 { kept.push(at) } }
+    kept
+}
+
+priv const BT_SHARP: u32 = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_BC | ui.engine.TRI_SHARP_CA
+
+/// Paints the layers of `f` over the open node, which clips them to its shape.
+priv fn bt_face_fill(mut v: ui.View<BtMsg>, f: BtFace, w: f32, h: f32) {
+    if v.is_probe || !f.painted || !(w > 0.0f32) || !(h > 0.0f32) { return }
+    let xs: Vec<f32> = bt_face_lines(f, w, 18.0f32, 72u64, false)
+    let ys: Vec<f32> = bt_face_lines(f, h, 6.0f32, 40u64, true)
+    let above: Vec<ui.Color> = []
+    for j in 0u64..ys.len() {
+        let row: Vec<ui.Color> = []
+        for i in 0u64..xs.len() { row.push(bt_tint_ui(bt_face_at(f, f.fill, f.layer_count, xs[i], ys[j], w, h), 1.0f32)) }
+        if j > 0u64 {
+            let (t, b): (f32, f32) = (ys[j - 1u64], ys[j])
+            for i in 1u64..xs.len() {
+                let (l, r): (f32, f32) = (xs[i - 1u64], xs[i])
+                v.tri(ui.engine.tri_inst(l, t, r, t, r, b, above[i - 1u64], above[i], row[i], 1.0, ui.engine.NO_CLIP, BT_SHARP))
+                v.tri(ui.engine.tri_inst(l, t, r, b, l, b, above[i - 1u64], row[i], row[i - 1u64], 1.0, ui.engine.NO_CLIP, BT_SHARP))
+            }
+        }
+        above = move row
+    }
+}
+
+/// A point on the edge of a rounded box and the way out from there.
+@derive(Copy)
+priv struct BtEdge { x: f32, y: f32, nx: f32, ny: f32 }
+
+/// The edge clockwise from the top left corner, closed. The radii go the same way.
+priv fn bt_face_edge(w: f32, h: f32, radii: [f32; 4]) -> Vec<BtEdge> {
+    let out: Vec<BtEdge> = []
+    let most: f32 = std.f32.min(w, h) * 0.5f32
+    for k in 0u64..4u64 {
+        let r: f32 = std.f32.max(0.01, std.f32.min(most, radii[k]))
+        let cx: f32 = if k == 0u64 || k == 3u64 { r } else { w - r }
+        let cy: f32 = if k < 2u64 { r } else { h - r }
+        for s in 0u64..9u64 {
+            let rad: f32 = (180.0f32 + 90.0f32 * k.to_f32() + 11.25f32 * s.to_f32()) * 0.017453292f32
+            let (c, d): (f32, f32) = (std.f32.cos(rad), std.f32.sin(rad))
+            out.push(BtEdge { x: cx + r * c, y: cy + r * d, nx: c, ny: d })
+        }
+    }
+    out.push(out[0u64])
+    out
+}
+
+/// How far a shadow reaches from the edge at `e`: inward for an inset one.
+priv fn bt_glow_reach(g: BtGlow, e: BtEdge) -> f32 {
+    let along: f32 = e.nx * g.dx + e.ny * g.dy
+    if g.inset { g.spread - along } else { g.spread + along }
+}
+
+/// The part of a shadow left at `far` from the edge, which fades over twice `soft`
+/// around its reach.
+priv fn bt_glow_left(reach: f32, soft: f32, far: f32) -> f32 {
+    if soft <= 0.0f32 { return if far <= reach { 1.0f32 } else { 0.0f32 } }
+    let t: f32 = std.f32.max(0.0, std.f32.min(1.0, (reach + soft - far) / (2.0f32 * soft)))
+    t * t * (3.0f32 - 2.0f32 * t)
+}
+
+priv fn bt_glow_ink(g: BtGlow, reach: f32, far: f32) -> ui.Color { bt_tint_ui(g.ink, bt_glow_left(reach, g.blur, far)) }
+
+priv fn bt_face_glow(mut v: ui.View<BtMsg>, g: BtGlow, edge: [BtEdge], ox: f32, oy: f32, skip: f32) {
+    let way: f32 = if g.inset { -1.0f32 } else { 1.0f32 }
+    let steps: u64 = if g.blur > 0.0f32 { 7u64 } else { 1u64 }
+    for i in 1u64..edge.len() {
+        let (p, q): (BtEdge, BtEdge) = (edge[i - 1u64], edge[i])
+        let (rp, rq): (f32, f32) = (bt_glow_reach(g, p), bt_glow_reach(g, q))
+        let (fp, fq): (f32, f32) = (std.f32.max(skip, rp + g.blur), std.f32.max(skip, rq + g.blur))
+        if fp <= skip && fq <= skip { continue }
+        for k in 0u64..steps {
+            let (a, b): (f32, f32) = (k.to_f32() / steps.to_f32(), (k + 1u64).to_f32() / steps.to_f32())
+            let (p0, p1): (f32, f32) = (skip + (fp - skip) * a, skip + (fp - skip) * b)
+            let (q0, q1): (f32, f32) = (skip + (fq - skip) * a, skip + (fq - skip) * b)
+            let (cp0, cp1) = (bt_glow_ink(g, rp, p0), bt_glow_ink(g, rp, p1))
+            let (cq0, cq1) = (bt_glow_ink(g, rq, q0), bt_glow_ink(g, rq, q1))
+            let (ax, ay): (f32, f32) = (ox + p.x + way * p.nx * p0, oy + p.y + way * p.ny * p0)
+            let (bx, by): (f32, f32) = (ox + q.x + way * q.nx * q0, oy + q.y + way * q.ny * q0)
+            let (cx, cy): (f32, f32) = (ox + q.x + way * q.nx * q1, oy + q.y + way * q.ny * q1)
+            let (dx, dy): (f32, f32) = (ox + p.x + way * p.nx * p1, oy + p.y + way * p.ny * p1)
+            if q1 > q0 { v.tri(ui.engine.tri_inst(ax, ay, bx, by, cx, cy, cp0, cq0, cq1, 1.0, ui.engine.NO_CLIP, BT_SHARP)) }
+            if p1 > p0 { v.tri(ui.engine.tri_inst(ax, ay, cx, cy, dx, dy, cp0, cq1, cp1, 1.0, ui.engine.NO_CLIP, BT_SHARP)) }
+        }
+    }
+}
+
+/// The solid ring on the very edge, which a node draws as its border.
+priv fn bt_face_ring(f: BtFace) -> Option<BtGlow> {
+    for i in 0u64..f.glow_count {
+        let g: BtGlow = f.glows[i]
+        if g.inset { return if g.dx == 0.0f32 && g.dy == 0.0f32 && g.blur == 0.0f32 && g.spread > 0.0f32 && g.ink.a > 0.99f32 { .Some(g) } else { .None } }
+    }
+    .None
+}
+
+/// The shadows inside the open node, over its layers.
+priv fn bt_face_rims(mut v: ui.View<BtMsg>, f: BtFace, w: f32, h: f32, radii: [f32; 4]) {
+    if v.is_probe || f.glow_count == 0u64 || !(w > 0.0f32) || !(h > 0.0f32) { return }
+    let edge: Vec<BtEdge> = bt_face_edge(w, h, radii)
+    let skip: f32 = match bt_face_ring(f) { .Some(g) => g.spread, .None => 0.0f32 }
+    let ring: bool = skip > 0.0f32
+    let i: u64 = f.glow_count
+    while i > 0u64 {
+        i -= 1u64
+        if !f.glows[i].inset { continue }
+        let first: bool = ring
+        for k in 0u64..i { if f.glows[k].inset { first = false } }
+        if !first { bt_face_glow(mut v, f.glows[i], edge.view_of(), 0.0f32, 0.0f32, skip) }
+    }
+}
+
+/// The shadows around a box whose corner lies at `ox`, `oy` of the open node.
+priv fn bt_face_halo(mut v: ui.View<BtMsg>, f: BtFace, ox: f32, oy: f32, w: f32, h: f32, radii: [f32; 4]) {
+    if v.is_probe || f.glow_count == 0u64 || !(w > 0.0f32) || !(h > 0.0f32) { return }
+    let edge: Vec<BtEdge> = bt_face_edge(w, h, radii)
+    let i: u64 = f.glow_count
+    while i > 0u64 {
+        i -= 1u64
+        if !f.glows[i].inset { bt_face_glow(mut v, f.glows[i], edge.view_of(), ox, oy, 0.0f32) }
+    }
+}
+
+/// The layers and the inner shadows of the open node.
+priv fn bt_face_paint(mut v: ui.View<BtMsg>, f: BtFace, w: f32, h: f32, radii: [f32; 4]) {
+    bt_face_fill(mut v, f, w, h)
+    bt_face_rims(mut v, f, w, h, radii)
+}
+
+/// `plain` as a sheet paints it: the ground and the ring are the sheet's.
+priv fn bt_face_style(f: BtFace, plain: ui.Style) -> ui.Style {
+    if !f.painted { return plain }
+    let ring: Option<BtGlow> = bt_face_ring(f)
+    ui.Style {
+        bg: .None, hover_bg: .None, hover_border: .None, gradient: .None, shadow_alpha: 0.0, shadow_blur: 0.0, shadow_dy: 0.0,
+        border: match ring { .Some(g) => .Some(bt_tint_ui(g.ink, 1.0f32)), .None => .None },
+        border_w: match ring { .Some(g) => g.spread, .None => 0.0f32 },
+        clip_children: true, ..plain
+    }
+}
+
+priv fn bt_ink_or(own: Option<ui.terminal.Srgb>, plain: ui.Color) -> ui.Color {
+    match own { .Some(c) => ui.terminal.srgb_to_ui(c, 1.0), .None => plain }
+}
+
+priv fn bt_ground_or(own: Option<BtTint>, plain: ui.Color) -> ui.Color {
+    match own { .Some(c) => bt_tint_ui(c, 1.0f32), .None => plain }
+}
+
+/// The palette inside the message box, whose sheet may give it shades of its own.
+priv fn bt_editor_pal(given: ChPalette) -> ChPalette {
+    let pal = given
+    let own = given.look.skin
+    if pal.roles is .Some(all) {
+        let roles = all
+        if own.ed_t2 is .Some(c) { roles[bt_role_at(.T2)] = c }
+        if own.ed_t3 is .Some(c) { roles[bt_role_at(.T3)] = c }
+        if own.ed_t4 is .Some(c) { roles[bt_role_at(.T4)] = c }
+        pal.roles = .Some(roles)
+    }
+    pal
+}

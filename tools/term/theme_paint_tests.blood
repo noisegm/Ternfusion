@@ -1,0 +1,102 @@
+/// What a sheet's rules say, and the colours they mix to.
+namespace bterm
+
+priv const BT_TEST_SHEET: str = r##"@import "light-snow";
+/* A note with { braces } and a url(x). */
+:root { --t2: #111111; --accent-fill: #aa3366; }
+#tabbar { background: linear-gradient(90deg, #000000, #ffffff 50%, #ff0000); box-shadow: inset 0 1px 0 #fff8f2; }
+#tabbar .tt.on { color: #713057; background: linear-gradient(180deg, #ffffff, #000000 44%, #ff0000 46%, #ff0000); box-shadow: inset 0 0 0 1px #cb729a, inset 0 2px 0 #ffffff, 0 2px 3px rgb(149 65 100 / 18%); }
+.tn-stage .tn-pane .tn-body {
+    background-color: #94bb80;
+    background-image: linear-gradient(180deg, #ffffff, rgb(255 255 255 / 50%)), url("data:image/bmp;base64,AAAA");
+    background-position: center, 64% 100%; background-size: 100% 100%, auto 76%; background-repeat: no-repeat;
+}
+.sf-chat-reader[data-surface='omp.session'] .sf-card[data-role='omp.user'] > .sf-card-body { background: radial-gradient(50% 50% at 50% 0%, rgb(255 255 255 / 95%), transparent), #cc0000; color: #552c4b; }
+.sf-chat-reader[data-surface='omp.session'] .sf-col[data-role='omp.editor'] { --t2: #e1ddf5; background: #102030; }
+.sf-chat-reader[data-surface='omp.session'] .sf-col[data-role='omp.editor']::before { background: linear-gradient(180deg, white, transparent 50%); }
+.x [data-role='omp.composer.send'] .kbd, .x .sf-button[data-role='omp.composer.send'] { color: #181616; background-color: var(--accent-fill); }
+.x .sf-button[data-role='omp.composer.send']:hover { background-color: #000000; }
+.x .sf-md h2, .x .sf-md strong, .x .sf-md .sf-t-strong { color: #803790; }
+.x .sf-md code:not(.sf-link) { color: #57465e; background-color: rgb(74 69 139 / 5%); }
+.x .sf-code, .x .sf-code-body { background-color: rgb(249 245 255 / 82%); }"##
+
+test "a sheet's rules shape the parts that Tern's selectors name" {
+    let look = bt_css_look(BT_TEST_SHEET)
+    let s = look.skin
+    assert s.bar.painted && s.bar.layer_count == 1 && s.bar.layers[0].angle == 90.0f32 && s.bar.layers[0].count == 3
+    assert s.bar.layers[0].at[0] == 0.0f32 && s.bar.layers[0].at[1] == 0.5f32 && s.bar.layers[0].at[2] == 1.0f32
+    assert s.tab.glow_count == 3 && s.tab.glows[0].spread == 1.0f32 && !s.tab.glows[2].inset && s.tab.glows[2].blur == 3.0f32
+    assert std.f32.abs(s.tab.glows[2].ink.a - 0.18f32) < 0.001f32
+    assert look.on_color == .Some(ui.terminal.Srgb { r: 0x71u8, g: 0x30u8, b: 0x57u8 })
+    assert s.page.layer_count == 2 && s.page.layers[1].kind is .Picture
+    assert s.page.pic_x == 0.64f32 && s.page.pic_y == 1.0f32 && s.page.pic_h == 0.76f32 && s.page.fill.g == 187.0f32
+    assert s.user.layers[0].kind is .Radial && s.user.layers[0].cy == 0.0f32 && s.user.fill.r == 204.0f32
+    assert s.editor.fill.b == 48.0f32 && s.editor.layer_count == 1
+    assert s.send.fill.r == 170.0f32 && s.send.ink == .Some(ui.terminal.Srgb { r: 0x18u8, g: 0x16u8, b: 0x16u8 })
+    let purple: Option<ui.terminal.Srgb> = .Some(ui.terminal.Srgb { r: 0x80u8, g: 0x37u8, b: 0x90u8 })
+    assert s.strong == purple && s.heading == purple
+    assert s.code_bg is .Some(c) && std.f32.abs(c.a - 0.05f32) < 0.001f32
+    assert s.block_bg is .Some(b) && std.f32.abs(b.a - 0.82f32) < 0.001f32
+    assert !s.stop.painted && !s.model.painted
+}
+
+test "a shade set for the message box stays in it" {
+    let vars = bt_css_vars(BT_TEST_SHEET)
+    let said: Vec<str> = []
+    for (name, value) in vars { if name == "--t2" { said.push(value.clone()) } }
+    assert said.len() == 1 && said[0] == "#111111"
+    assert bt_css_look(BT_TEST_SHEET).skin.ed_t2 == .Some(ui.terminal.Srgb { r: 0xe1u8, g: 0xddu8, b: 0xf5u8 })
+}
+
+test "a theme without rules keeps the plain look" {
+    let s = bt_css_look("@import \"dark-nord\";\n:root { --t1: #ffffff; }").skin
+    assert !s.bar.painted && !s.tab.painted && !s.page.painted && !s.user.painted && !s.editor.painted && !s.send.painted
+    assert s.strong is .None && s.code is .None && s.block_bg is .None
+    let plain = ui.Style { radius: 9.0, border_w: 1.0, shadow_alpha: 0.5 }
+    assert bt_face_style(s.editor, plain).shadow_alpha == 0.5 && bt_face_style(s.editor, plain).border_w == 1.0
+}
+
+test "gradients mix as in a browser" {
+    let s = bt_css_look(BT_TEST_SHEET).skin
+    let mid = bt_face_at(s.bar, s.bar.fill, 9u64, 25.0f32, 5.0f32, 100.0f32, 10.0f32)
+    assert std.f32.abs(mid.r - 127.5f32) < 0.6f32 && mid.a == 1.0f32
+    let end = bt_face_at(s.bar, s.bar.fill, 9u64, 75.0f32, 5.0f32, 100.0f32, 10.0f32)
+    assert std.f32.abs(end.r - 255.0f32) < 0.6f32 && std.f32.abs(end.g - 127.5f32) < 0.6f32
+    // White that fades to nothing never turns grey on its way.
+    let gloss = bt_face_at(s.editor, s.editor.fill, 9u64, 5.0f32, 25.0f32, 100.0f32, 100.0f32)
+    assert std.f32.abs(gloss.r - (255.0f32 + 16.0f32) * 0.5f32) < 0.6f32
+    let hot = bt_face_at(s.user, s.user.fill, 9u64, 50.0f32, 0.0f32, 100.0f32, 40.0f32)
+    assert std.f32.abs(hot.g - 242.25f32) < 0.6f32
+    assert bt_face_at(s.user, s.user.fill, 9u64, 0.0f32, 40.0f32, 100.0f32, 40.0f32).g == 0.0f32
+}
+
+test "a mesh has a line at every turn of an upright gradient" {
+    let s = bt_css_look(BT_TEST_SHEET).skin
+    let ys = bt_face_lines(s.tab, 100.0f32, 6.0f32, 40u64, true)
+    let hits = 0u64
+    for y in ys { if std.f32.abs(y - 44.0f32) < 0.01f32 || std.f32.abs(y - 46.0f32) < 0.01f32 { hits += 1u64 } }
+    assert hits == 2u64 && bt_face_lines(s.tab, 100.0f32, 18.0f32, 72u64, false).len() == 2u64
+    assert bt_face_lines(s.bar, 180.0f32, 18.0f32, 72u64, false).len() > 8u64
+}
+
+test "shadows lean the way they are moved, and end" {
+    let edge = bt_face_edge(100.0f32, 40.0f32, [10.0f32; 4])
+    let top = edge[8]
+    assert std.f32.abs(top.ny + 1.0f32) < 0.001f32
+    let light = BtGlow { inset: true, dy: 2.0f32 }
+    assert std.f32.abs(bt_glow_reach(light, top) - 2.0f32) < 0.01f32
+    let drop = BtGlow { dy: 5.0f32, blur: 4.0f32 }
+    assert bt_glow_reach(drop, top) < 0.0f32
+    assert bt_glow_left(5.0f32, 4.0f32, 9.0f32) == 0.0f32 && bt_glow_left(5.0f32, 4.0f32, 5.0f32) == 0.5f32 && bt_glow_left(5.0f32, 0.0f32, 4.0f32) == 1.0f32
+}
+
+test "a sheet's picture is mixed with the layers over it" {
+    let page = bt_css_look(BT_TEST_SHEET).skin.page
+    let pic = BtFrame { w: 1u32, h: 2u32, rgba: [0u8, 0u8, 0u8, 255u8, 0u8, 0u8, 0u8, 255u8] }
+    bt_page_mix(mut pic, page)
+    // The rows lie at 24% + 76% × ¼ and ¾ of the pane, under white at 78% and 59%.
+    assert pic.rgba[0] > 196u8 && pic.rgba[0] < 201u8 && pic.rgba[4] > 148u8 && pic.rgba[4] < 153u8 && pic.rgba[3] == 255u8
+    assert bt_sheet_picture(BT_TEST_SHEET) is .Some(data) && data.len() == 3u64
+    assert bt_sheet_picture("--t1: #ffffff;") is .None
+    assert !bt_css_lean(BT_TEST_SHEET).contains("base64") && bt_css_lean(BT_TEST_SHEET).contains("url(picture)")
+}

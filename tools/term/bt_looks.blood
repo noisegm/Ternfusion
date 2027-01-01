@@ -1,0 +1,585 @@
+/// omp's themes as Tern paints its window and chats with them. Written by
+/// tools/parity/themes.py; change nothing here by hand.
+namespace bterm
+
+/// The built-in themes: Blood's own, then omp's by their names there.
+priv const BT_THEME_NAMES: [str; 144] = [
+    "Blood Dark",
+    "Blood Light",
+    "Catppuccin Mocha",
+    "Catppuccin Latte",
+    "Tokyo Night",
+    "Rose Pine",
+    "Gruvbox Dark",
+    "Gruvbox Light",
+    "Dracula",
+    "Nord",
+    "One Dark",
+    "Solarized Dark",
+    "Solarized Light",
+    "GitHub Dark",
+    "GitHub Light",
+    "Catppuccin Frappe",
+    "Catppuccin Macchiato",
+    "Tokyo Night Storm",
+    "Tokyo Night Moon",
+    "Tokyo Night Day",
+    "Rose Pine Moon",
+    "Rose Pine Dawn",
+    "Nord Light",
+    "One Light",
+    "Everforest Dark",
+    "Everforest Light",
+    "Kanagawa Wave",
+    "Kanagawa Dragon",
+    "Kanagawa Lotus",
+    "Ayu Dark",
+    "Ayu Mirage",
+    "Ayu Light",
+    "Monokai Pro",
+    "Nightfox",
+    "Dayfox",
+    "Dawnfox",
+    "Flexoki Dark",
+    "Flexoki Light",
+    "Vesper",
+    "Poimandres",
+    "Oxocarbon Dark",
+    "Oxocarbon Light",
+    "Cosmos",
+    "alabaster",
+    "amethyst",
+    "anthracite",
+    "basalt",
+    "birch",
+    "dark",
+    "dark-abyss",
+    "dark-arctic",
+    "dark-aurora",
+    "dark-catppuccin",
+    "dark-cavern",
+    "dark-celestial",
+    "dark-copper",
+    "dark-cyberpunk",
+    "dark-dracula",
+    "dark-eclipse",
+    "dark-ember",
+    "dark-equinox",
+    "dark-forest",
+    "dark-github",
+    "dark-gruvbox",
+    "dark-lavender",
+    "dark-lunar",
+    "dark-midnight",
+    "dark-monochrome",
+    "dark-monokai",
+    "dark-nebula",
+    "dark-neon-noir",
+    "dark-nord",
+    "dark-ocean",
+    "dark-one",
+    "dark-poimandres",
+    "dark-rainforest",
+    "dark-reef",
+    "dark-retro",
+    "dark-rose-pine",
+    "dark-sakura",
+    "dark-slate",
+    "dark-solarized",
+    "dark-solstice",
+    "dark-starfall",
+    "dark-sunset",
+    "dark-swamp",
+    "dark-synthwave",
+    "dark-taiga",
+    "dark-terminal",
+    "dark-tokyo-night",
+    "dark-tundra",
+    "dark-twilight",
+    "dark-volcanic",
+    "graphite",
+    "light",
+    "light-arctic",
+    "light-aurora-day",
+    "light-canyon",
+    "light-catppuccin",
+    "light-cirrus",
+    "light-coral",
+    "light-cyberpunk",
+    "light-dawn",
+    "light-dunes",
+    "light-eucalyptus",
+    "light-forest",
+    "light-frost",
+    "light-github",
+    "light-glacier",
+    "light-gruvbox",
+    "light-haze",
+    "light-honeycomb",
+    "light-lagoon",
+    "light-lavender",
+    "light-meadow",
+    "light-mint",
+    "light-monochrome",
+    "light-ocean",
+    "light-one",
+    "light-opal",
+    "light-orchard",
+    "light-paper",
+    "light-poimandres",
+    "light-prism",
+    "light-retro",
+    "light-sand",
+    "light-savanna",
+    "light-solarized",
+    "light-soleil",
+    "light-sunset",
+    "light-synthwave",
+    "light-tokyo-night",
+    "light-wetland",
+    "light-zenith",
+    "limestone",
+    "mahogany",
+    "marble",
+    "obsidian",
+    "onyx",
+    "pearl",
+    "porcelain",
+    "quartz",
+    "sandstone",
+    "titanium",
+]
+
+/// Whether each of `BT_THEME_NAMES` is a dark one.
+priv const BT_THEME_IS_DARK: [bool; 144] = [
+    true,  // Blood Dark
+    false,  // Blood Light
+    true,  // Catppuccin Mocha
+    false,  // Catppuccin Latte
+    true,  // Tokyo Night
+    true,  // Rose Pine
+    true,  // Gruvbox Dark
+    false,  // Gruvbox Light
+    true,  // Dracula
+    true,  // Nord
+    true,  // One Dark
+    true,  // Solarized Dark
+    false,  // Solarized Light
+    true,  // GitHub Dark
+    false,  // GitHub Light
+    true,  // Catppuccin Frappe
+    true,  // Catppuccin Macchiato
+    true,  // Tokyo Night Storm
+    true,  // Tokyo Night Moon
+    false,  // Tokyo Night Day
+    true,  // Rose Pine Moon
+    false,  // Rose Pine Dawn
+    false,  // Nord Light
+    false,  // One Light
+    true,  // Everforest Dark
+    false,  // Everforest Light
+    true,  // Kanagawa Wave
+    true,  // Kanagawa Dragon
+    false,  // Kanagawa Lotus
+    true,  // Ayu Dark
+    true,  // Ayu Mirage
+    false,  // Ayu Light
+    true,  // Monokai Pro
+    true,  // Nightfox
+    false,  // Dayfox
+    false,  // Dawnfox
+    true,  // Flexoki Dark
+    false,  // Flexoki Light
+    true,  // Vesper
+    true,  // Poimandres
+    true,  // Oxocarbon Dark
+    false,  // Oxocarbon Light
+    true,  // Cosmos
+    false,  // alabaster
+    true,  // amethyst
+    true,  // anthracite
+    true,  // basalt
+    false,  // birch
+    true,  // dark
+    true,  // dark-abyss
+    true,  // dark-arctic
+    true,  // dark-aurora
+    true,  // dark-catppuccin
+    true,  // dark-cavern
+    true,  // dark-celestial
+    true,  // dark-copper
+    true,  // dark-cyberpunk
+    true,  // dark-dracula
+    true,  // dark-eclipse
+    true,  // dark-ember
+    true,  // dark-equinox
+    true,  // dark-forest
+    true,  // dark-github
+    true,  // dark-gruvbox
+    true,  // dark-lavender
+    true,  // dark-lunar
+    true,  // dark-midnight
+    true,  // dark-monochrome
+    true,  // dark-monokai
+    true,  // dark-nebula
+    true,  // dark-neon-noir
+    true,  // dark-nord
+    true,  // dark-ocean
+    true,  // dark-one
+    true,  // dark-poimandres
+    true,  // dark-rainforest
+    true,  // dark-reef
+    true,  // dark-retro
+    true,  // dark-rose-pine
+    true,  // dark-sakura
+    true,  // dark-slate
+    true,  // dark-solarized
+    true,  // dark-solstice
+    true,  // dark-starfall
+    true,  // dark-sunset
+    true,  // dark-swamp
+    true,  // dark-synthwave
+    true,  // dark-taiga
+    true,  // dark-terminal
+    true,  // dark-tokyo-night
+    true,  // dark-tundra
+    true,  // dark-twilight
+    true,  // dark-volcanic
+    true,  // graphite
+    false,  // light
+    false,  // light-arctic
+    false,  // light-aurora-day
+    false,  // light-canyon
+    false,  // light-catppuccin
+    false,  // light-cirrus
+    false,  // light-coral
+    false,  // light-cyberpunk
+    false,  // light-dawn
+    false,  // light-dunes
+    false,  // light-eucalyptus
+    false,  // light-forest
+    false,  // light-frost
+    false,  // light-github
+    false,  // light-glacier
+    false,  // light-gruvbox
+    false,  // light-haze
+    false,  // light-honeycomb
+    false,  // light-lagoon
+    false,  // light-lavender
+    false,  // light-meadow
+    false,  // light-mint
+    false,  // light-monochrome
+    false,  // light-ocean
+    false,  // light-one
+    false,  // light-opal
+    false,  // light-orchard
+    false,  // light-paper
+    false,  // light-poimandres
+    false,  // light-prism
+    false,  // light-retro
+    false,  // light-sand
+    false,  // light-savanna
+    false,  // light-solarized
+    false,  // light-soleil
+    false,  // light-sunset
+    false,  // light-synthwave
+    false,  // light-tokyo-night
+    false,  // light-wetland
+    false,  // light-zenith
+    false,  // limestone
+    true,  // mahogany
+    false,  // marble
+    true,  // obsidian
+    true,  // onyx
+    false,  // pearl
+    false,  // porcelain
+    false,  // quartz
+    false,  // sandstone
+    true,  // titanium
+]
+
+/// What a colour is for. Tern's variable of the same name says it: `T2` is
+/// `--t2`, `MdHeading` is `--omp-mdHeading`.
+@derive(Copy)
+priv enum BtRole { TvBg, TvFg, TvCur, TvCurInk, TvSelA, TvSelB, Ansi0, Ansi1, Ansi2, Ansi3, Ansi4, Ansi5, Ansi6, Ansi7, Ansi8, Ansi9, Ansi10, Ansi11, Ansi12, Ansi13, Ansi14, Ansi15, T1, T2, T3, T4, Bg1, Bg4, Bg5, Bg6, Accent, AccentFill, A1, A2, Ok, OkFill, Bad, BadFill, Warn, Live, LiveFill, OmpAccent, Dim, Muted, Error, Success, Warning, Border, BorderAccent, BorderMuted, BashMode, PythonMode, CustomMessageLabel, MdCode, MdCodeBlock, MdCodeBlockBorder, MdHeading, MdHr, MdLink, MdLinkUrl, MdListBullet, MdQuote, MdQuoteBorder, SyntaxComment, SyntaxFunction, SyntaxKeyword, SyntaxNumber, SyntaxOperator, SyntaxPunctuation, SyntaxString, SyntaxType, SyntaxVariable, ThinkingText, ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXhigh, ToolDiffAdded, ToolDiffRemoved, ToolDiffContext, ToolOutput }
+
+priv fn bt_role_at(role: BtRole) -> u64 {
+    match role {
+        .TvBg => 0u64,
+        .TvFg => 1u64,
+        .TvCur => 2u64,
+        .TvCurInk => 3u64,
+        .TvSelA => 4u64,
+        .TvSelB => 5u64,
+        .Ansi0 => 6u64,
+        .Ansi1 => 7u64,
+        .Ansi2 => 8u64,
+        .Ansi3 => 9u64,
+        .Ansi4 => 10u64,
+        .Ansi5 => 11u64,
+        .Ansi6 => 12u64,
+        .Ansi7 => 13u64,
+        .Ansi8 => 14u64,
+        .Ansi9 => 15u64,
+        .Ansi10 => 16u64,
+        .Ansi11 => 17u64,
+        .Ansi12 => 18u64,
+        .Ansi13 => 19u64,
+        .Ansi14 => 20u64,
+        .Ansi15 => 21u64,
+        .T1 => 22u64,
+        .T2 => 23u64,
+        .T3 => 24u64,
+        .T4 => 25u64,
+        .Bg1 => 26u64,
+        .Bg4 => 27u64,
+        .Bg5 => 28u64,
+        .Bg6 => 29u64,
+        .Accent => 30u64,
+        .AccentFill => 31u64,
+        .A1 => 32u64,
+        .A2 => 33u64,
+        .Ok => 34u64,
+        .OkFill => 35u64,
+        .Bad => 36u64,
+        .BadFill => 37u64,
+        .Warn => 38u64,
+        .Live => 39u64,
+        .LiveFill => 40u64,
+        .OmpAccent => 41u64,
+        .Dim => 42u64,
+        .Muted => 43u64,
+        .Error => 44u64,
+        .Success => 45u64,
+        .Warning => 46u64,
+        .Border => 47u64,
+        .BorderAccent => 48u64,
+        .BorderMuted => 49u64,
+        .BashMode => 50u64,
+        .PythonMode => 51u64,
+        .CustomMessageLabel => 52u64,
+        .MdCode => 53u64,
+        .MdCodeBlock => 54u64,
+        .MdCodeBlockBorder => 55u64,
+        .MdHeading => 56u64,
+        .MdHr => 57u64,
+        .MdLink => 58u64,
+        .MdLinkUrl => 59u64,
+        .MdListBullet => 60u64,
+        .MdQuote => 61u64,
+        .MdQuoteBorder => 62u64,
+        .SyntaxComment => 63u64,
+        .SyntaxFunction => 64u64,
+        .SyntaxKeyword => 65u64,
+        .SyntaxNumber => 66u64,
+        .SyntaxOperator => 67u64,
+        .SyntaxPunctuation => 68u64,
+        .SyntaxString => 69u64,
+        .SyntaxType => 70u64,
+        .SyntaxVariable => 71u64,
+        .ThinkingText => 72u64,
+        .ThinkingOff => 73u64,
+        .ThinkingMinimal => 74u64,
+        .ThinkingLow => 75u64,
+        .ThinkingMedium => 76u64,
+        .ThinkingHigh => 77u64,
+        .ThinkingXhigh => 78u64,
+        .ToolDiffAdded => 79u64,
+        .ToolDiffRemoved => 80u64,
+        .ToolDiffContext => 81u64,
+        .ToolOutput => 82u64,
+    }
+}
+
+/// The variables of a theme's sheet, in the order of `BtRole`.
+priv const BT_ROLE_NAMES: [str; 83] = [
+    "--tv-bg",
+    "--tv-fg",
+    "--tv-cur",
+    "--tv-cur-ink",
+    "--tv-sel-a",
+    "--tv-sel-b",
+    "--ansi0",
+    "--ansi1",
+    "--ansi2",
+    "--ansi3",
+    "--ansi4",
+    "--ansi5",
+    "--ansi6",
+    "--ansi7",
+    "--ansi8",
+    "--ansi9",
+    "--ansi10",
+    "--ansi11",
+    "--ansi12",
+    "--ansi13",
+    "--ansi14",
+    "--ansi15",
+    "--t1",
+    "--t2",
+    "--t3",
+    "--t4",
+    "--bg-1",
+    "--bg-4",
+    "--bg-5",
+    "--bg-6",
+    "--accent",
+    "--accent-fill",
+    "--a1",
+    "--a2",
+    "--ok",
+    "--ok-fill",
+    "--bad",
+    "--bad-fill",
+    "--warn",
+    "--live",
+    "--live-fill",
+    "--omp-accent",
+    "--omp-dim",
+    "--omp-muted",
+    "--omp-error",
+    "--omp-success",
+    "--omp-warning",
+    "--omp-border",
+    "--omp-borderAccent",
+    "--omp-borderMuted",
+    "--omp-bashMode",
+    "--omp-pythonMode",
+    "--omp-customMessageLabel",
+    "--omp-mdCode",
+    "--omp-mdCodeBlock",
+    "--omp-mdCodeBlockBorder",
+    "--omp-mdHeading",
+    "--omp-mdHr",
+    "--omp-mdLink",
+    "--omp-mdLinkUrl",
+    "--omp-mdListBullet",
+    "--omp-mdQuote",
+    "--omp-mdQuoteBorder",
+    "--omp-syntaxComment",
+    "--omp-syntaxFunction",
+    "--omp-syntaxKeyword",
+    "--omp-syntaxNumber",
+    "--omp-syntaxOperator",
+    "--omp-syntaxPunctuation",
+    "--omp-syntaxString",
+    "--omp-syntaxType",
+    "--omp-syntaxVariable",
+    "--omp-thinkingText",
+    "--omp-thinkingOff",
+    "--omp-thinkingMinimal",
+    "--omp-thinkingLow",
+    "--omp-thinkingMedium",
+    "--omp-thinkingHigh",
+    "--omp-thinkingXhigh",
+    "--omp-toolDiffAdded",
+    "--omp-toolDiffRemoved",
+    "--omp-toolDiffContext",
+    "--omp-toolOutput",
+]
+
+/// Name, whether it is dark, and its colours as `rrggbb` in the order of `BtRole`.
+priv const BT_LOOKS: [(str, bool, str); 102] = [
+    ("alabaster", false, "fdfcfb1a1c20215a8cfdfcfb215a8c5058601a1c208a3c3c405840735f173a58786a4a702f6670909098505860a85050587a5888712150709a86608c457b83c8c8ce1a1c20555659575d6d6e6e76f0efeff7f7f6f2f2f1f7f6f6215a8c215a8c505860215a8c405840405840704040704040806850804f2e804f2e5058606e6e76575d6d7040404058408068508a8a8d5058608b8b8e4058408b6a005058604048505058608a8a8d1a1c208a8a8d505860575d6d505860575d6d8a8a8d6970781a1c20303840505860404850505860846a5a3038401a1c20575d6d6e6e766e6e766e6e7e606870505860303840405840704040575d6d575d6d"),
+    ("amethyst", true, "140f18f0e8f4b48eff140f18b48effb48eff2a2435e9707b6fc884d4af377c9cf0b48eff4ac9d0cfc4d89785a5f0909a93e4a4e8cc6aa4baffd0abf57de9ebf0e8f4f0e8f4b5aebab1a6ba93899c0c08101c1720221d2628232cb48eff865fcbb48effb48eff6fc884248243e9707bc14c5ad4af377c9cf0526fbfb48eff9786a6b5a3c3e9707b6fc884d4af377d5fb2b48eff777084b48effd4af37d0abf5f1a1cef0e8f4777084b48eff777084a477e49786a6b48effb5a3c37770849787a7d4af37b48eff88d9a5f0e8f4c0b0cff1a1cea477e4d0abf5b5a3c390899d9786a69b7cd3a477e4b48effd0abf56fc884e9707bb5a3c3b5a3c3"),
+    ("anthracite", true, "121419d4d8e4e8734a121419e8734a4f55663d4555f358777fb069e3c25e6aa9e5bd87d14ebbb2b4bac88a91a0ff99a098cb84f0d88a87c3ffd4a6e566d7cbeef0f6d4d8e4a5a8b39ca3b58a91a00c0d12191b211f212725272de8734ac04f255c6273e8734a7fb0694b7a35f35877d53b5fe89c4a6aa9e53372aae8734a8a91a09ca3b5f358777fb069e89c4a6b74856d74856b748160a4ddf0c040d1975ff2ac7ac1cfe06b7485e8734a6b748560a4dd8a91a0e8734a9ca3b56b74817b91aae8a0696aa9e57bb574b8bfcc9ca3b5d085584ebbb2a9b8cf8a91a08a91a0959cab7292b760a4ddd1975fefad7e7fb069f358778a91a09ca3b5"),
+    ("basalt", true, "171613d7d2caed784e171613ed784e4a433d3a3530fc56686dc17bedc14d6aaae6d383b953c2c1d7d2ca9c948dff908896e4a1fadc7d8cc7ffeea2d476e2e2e4e0d8d7d2cab1aea6aea59d9c948d11100e1e1d192423202b2926ed784ec553286e6660ed784e6dc17b267e3cfc5668d32b47edc14d6aaae63373abed784e9c948daea59dfc56686dc17bedc14d7a756f7a726c77726ced784ef0c040ed784ef5ac69d7d2ca7a756fed784e7a756fa0da8d6dc17bed784ed7d2ca7a726c9c948da0da8ded784eedc14dd7d2cad7d2ca6dc17bed784ee4e0d8d7d2ca9c948da49b93aea59db8afa7c2b9b1e4e0d86dc17bfc5668aea59dd7d2ca"),
+    ("birch", false, "f9f7f13a38323c692ff9f7f13c692f6080582828209d413847653f765a003f61817d50702966689a958a505048af554c59784f886c1950739591618339797bc8c4b83a3832595751605b5164705feceae5f3f2eceeede7f3f1ec3c692f3c692f6080583c692f4a70604a7060ad5047ad50478768105460b35460b347653f60725a605b51ad50474a70608768108b877b6080588b877b57754d88680055754e47653f4a603f8b877b8268498b877b4a7060605b5157754d605b518b877b696f5f6372494a70604777575050485050488a604a5a6a703a5048605b5160725a60725a55745b47653f54745a4a605057754dad5047605b51505048"),
+    ("dark", true, "18181ed4d4d4febc3818181efebc384ca1ff000000ff5d590dbc79e5e5104697f4db66d911a8cdcccccc979797ff838236de95f7f68071b1ffea8de753d3f4f2f2f2d4d4d4afafb1a2a8b48f97a51313181f1f2525252c2b2c32febc389c68004ca1fffebc3889d281377e31ff5c61d5323fe1d22ae5946fa75c38febc388f97a5a2a8b4ff5c6189d281e1d22a30a6d34ca1ff7177804ca1ffe1d22ab281d6e0b7ff98dbffa2a8b4febc387177804ca1ff8f97a5febc38a2a8b471778071a05ce1dc8d569cd6a7d48ed4d4d4d4d4d4e5946f4ec9b098dbffa2a8b48f97a598a0ae30a6d34ca1ffb281d6e0b7ff89d281ff5c61a2a8b4a2a8b4"),
+    ("dark-abyss", true, "05070bc8d6e53fd3ff05070b3fd3ff7be7ff22324be85b5b35c28af2b04c5aa4ffc77dff3fd3ffa9b8c87287a3ff80806ee0abffd27a8cc0ffdda6ff7be7ffe6eef7c8d6e59ca7b392a1b17a86980000000f121715191d1b1f243fd3ff007ca17be7ff3fd3ff35c28a007e4ee85b5bcb4043f2b04c5aa4ff2a75cc3fd3ff7287a38fa1b5e85b5b35c28af2b04c5a6c887be7ff5a6b843fd3fff0c0405aa4ff5aa4ff7be7ff5a6c88f2b04c5a6b843fd3ff8fa1b53fd3ff8fa1b55a6c887287a3f2b04c3fd3ffff80808fa1b58fa1b56ee0abdda6ff5aa4ff8fa1b57287a38fa1b55aa4ff3fd3ff7be7ffc77dff35c28ae85b5b8fa1b58fa1b5"),
+    ("dark-arctic", true, "1a1f2bd8dee958d4ef1a1f2b58d4ef58d4ef3b4252f6747d96d273f5d07376b3f1d792d458d4efe5e9f08f9dbaff9592b2eb93ffe79c9cccffefaeec6ed9d2eceff4d8dee9adb3bfa1abbe939db0151a26212633272d392e334058d4ef007e9858d4ef58d4ef96d273467e1cf6747dc24552f5d07376b3f13d79b358d4ef939db0a1abbef6747d96d273f5d0736a9fee58d4ef75819658d4eff0c040d792d4d792d4d8dee9757f9258d4ef757f9276b3f1a1abbe58d4efa1abbe757f928f9dba58d4ef6a9feed792d476b3f1e5e9f096d2736ed9d2d8dee9a1abbe939db0a1abbe6a9fee76b3f1d792d4e5abf796d273f6747da1abbea1abbe"),
+    ("dark-aurora", true, "0f0f1ad8d8e8c85fff0f0f1ac85fffc85fff2a2a3eff4f6d00ff9fffee003a8dffc85fff00b4d8c0c0d080809bff869c5effc0fff56675b0ffdd8fff33dcf0ffffffd8d8e8a7a7b7a0a0a08d8d8d0707111717221c1d2923232fc85fffad41e1c85fffc85fff00e288008644ff4f6dd5204cffee00ffa659b05e00c85fff8d8d8da0a0a0ff4f6d00ff9fffee0000b4d8c85fff727272c85fffffee00c85fffc85fff00b4d872727200e8c672727200b4d8a0a0a0c85fffa0a0a07272728d8d8dffee0000b4d800ff9fa0a0a0a0a0a0ff4f6dc85fff00e8c6a0a0a08d8d8da0a0a000b4d800e8c6c85fffff4f6d00ff9fff4f6da0a0a0a0a0a0"),
+    ("dark-catppuccin", true, "1e1e2ecdd6f4cba6f71e1e2ecba6f7b4befe45475af38ba8a6e3a1f9e2af89b4faf5c2e794e2d5bac2de8487a1f38ba8a6e3a1f9e2af89b4faf5c2e794e2d5a6adc8cdd6f4aeb5d0a8adc2979cb01919292525362b2c3c323243cba6f78460abb4befecba6f7a6e3a1447d41f38ba8b3516ff9e2af89b4fa486fb0cba6f7969cb5a6adc8f38ba8a6e3a1f9e2af89b4fab4befe7e809594e2d5f9e2afcba6f7a6e3a1a6e3a1969cb5f38ba894e2d5b4befe89b4fa94e2d5f5c2e7f5c2e7969cb589b4facba6f7fab38789dceb969cb5a6e3a1f9e2afcdd6f4a6adc8969cb5969cb589b4fa74c7eccba6f7f5c2e7a6e3a1f38ba8a6adc8a6adc8"),
+    ("dark-cavern", true, "0b0d10c9d1db40b8ee0b0d1040b8ee7dd4fb2f3945ee65706ac767efad3240b8eec188ea3dcdc1a5adba828b9aff99a093ea8efed25f7dd4fbdeb3fc71e9dce2e7eec9d1dbabb3bba5adba828b9a030406131619191c1f20222540b8ee007eb17dd4fb40b8ee6ac7671f8221ee6570c6404fefad323dcdc100857b40b8ee828b9aa5adbaee65706ac767efad3267727f7dd4fb6a707840b8eeefad327dd4fb7dd4fb40b8ee67727fefad326a707840b8eea5adbaefad32a5adba67727f828b9aefad3240b8eec188eaa5adbaa5adba6ac7673dcdc17dd4fba5adba828b9aa5adba3dcdc140b8ee7dd4fbefad326ac767ee6570a5adbaa5adba"),
+    ("dark-celestial", true, "0b0c0fd5d8dae953780b0c0fe95378e953782e303ee9567829d398ffa98226bbd9ee64ac59e1e3d5d8da7d80a1ec6a883fdaa4ffca7f3fc4def075b56be4e6ffffffd5d8daa4a6a99c9ea485888c0303041415191a1b1f202125e95378cc3760e95378e9537827d79700804ff94a64db284cffa98226bbd900819ce9537885888c9c9ea4f94a6427d797ffa9826d707fe95378686c7621bfc2ffc38fb877dbf09483d5d8da85888ce956786d707f26bbd99c9ea4e953789c9ea485888c85888c25b0bcb877dbf09483bbbbbbbbbbbbffa982ffc38fe956789c9ea485888c9c9ea425b0bcb877dbe95378f0948327d797f94a649c9ea49c9ea4"),
+    ("dark-copper", true, "242933d8dee9ee955c242933ee955cee955c3b4252ff84825bd295f4c8556fb5efeb8ec457d4d4d8dee98e99abffa5a280ebb0fedf8080c5fffeaddb6de8e7eceff4d8dee9b7bcc8adb5c1a0a9b91f242d2b313b323742383e48ee955caf5c1eee955cee955c5bd295008049ff8482bd494bf4c8556fb5ef347bb1ee955ca0a9b9adb5c1ff84825bd295f4c8556fb5efee955c7f8a9fee955cf4c855ee955cf4c8555bd2957f8a9fee955c7f8a9f6fb5efadb5c1ee955cadb5c17f8a9fa0a9b9f4c8556fb5efeb8ec4adb5c1adb5c15bd295ee955c57d4d4adb5c1a0a9b9adb5c16fb5ef57d4d4ee955cff84825bd295ff8482adb5c1adb5c1"),
+    ("dark-cosmos", true, "07070ddcd8f0977bff07070d977bff7aa4ff24213ae05a6a63cfa5f0b05a7aa4ffde79d741d0e3bdb8d18b87a2f085927ceabff7cf869dbdfff0a7e980ebf8f4f1ffdcd8f0aeabc0a8a5ba8b889c0000001112181818201e1e26977bff7758d87aa4ff977bff63cfa5008761e05a6ac44053f0b05a7aa4ff466cc1977bff8b87a2a8a4bfe05a6a63cfa5f0b05a6a6a767aa4ff69696d7aa4fff0c040977bfff4f1fff4f1ff6a6a76f4f1ff6a6a767aa4ffa8a4bf977bffa8a4bf6a6a768b87a241d0e3977bfff08592a8a4bfa8a4bff0b05a63cfa57aa4ffa8a4bf8b87a2a8a4bf7aa4ff977bffc3affff4f1ff63cfa5e05a6aa8a4bfa8a4bf"),
+    ("dark-cyberpunk", true, "09183300dfe8ff568e091833ff568efe34ed000b1eff5d4d00e05affd6003a7bfffe34ed00dfe8d7d7d58596b5ff6f6100ff00ffff007aa8ffff6af05ff4faffffff00dfe83fc2d193aeaf9e94a705122d101f3b1626421c2c49ff568ed52a6cfe34edff568e00ffb3007f50ff6f61ca3e34ffd6003a7bff2b6aedff568ead85cb4cbbc0ff6f6100ffb3ffd60000dfe8fe34ed4a77baffd600f0c040aa79ffaa79ff00dfe8a756cafe34ed4a77ba00bfffad85cbff568e4cbbc0ad85cbad85cb00dfe8fe34edffd600fe34ed4cbbc0ff568eaa79ff00bfffd07ebe8196bbad85cb00dfe800bfffaa79fffe34ed00ffb3ff6f614cbbc04cbbc0"),
+    ("dark-dracula", true, "282a36f8f8f2c096fc282a36c096fcff7cc721222cff555550fa7bf1fa8cbd93f9ff79c68be9fdf8f8f27f90c4ff6e6e69ff94ffffa5d6acffff92dfa4fffffffffff8f8f2bfbfbfa5acc1a7abc02325302f323e3638453c3f4cc096fc865cbdff7cc7c096fc48df6e00871dff867fbd4b48f1fa8cffb86ca36200c399ffa7abc199abe1ff898250fa7bf1fa8cc096fcff7cc7888ca250fa7bf1fa8cc399ffff7fca50fa7b888ca2c399ff888ca28be9fd99abe1ff7fca99abe1888ca299abe150fa7bff7fcac399ffff7fcaf8f8f2f1fa8c8be9fdf8f8f299abe1a7abc199abe18be9fdc399ffff7fcaffb86c50fa7bff898299abe199abe1"),
+    ("dark-eclipse", true, "08070dcfc7b8f5c54208070df5c542f5c54226232ef3586a5fbf87f5c54264a2e7a77cc942c3c9cfc7b8898390ff879783d4a3f9d8778cc2ffd7a7f779e5ebf3eee4cfc7b8b4ada5a9a5b289839000000013121819181f1f1e25f5c542966e00f5c542f5c5425fbf871c8651f3586ad53b52f0b25c64a2e73875b7f5c5428e8895a9a5b2f3586a5fbf87f0b25c6dadeaf5c5426b6a746dadeaf0c040ab7de9cfc7b8cfc7b8898390f5c5426b6a746dadeaa9a5b2f5c542a9a5b26b6a748e8895f5c542ab7de9cfc7b8cfc7b8cfc7b8f0b25c5fbf876dadeaa9a5b28e8895a9a5b26dadeaab7de9e08a2ef5c5425fbf87f3586aa9a5b2a9a5b2"),
+    ("dark-ember", true, "282c34dcdfe4ff8f71282c34ff8f71ff8f713f4451ff8a9793ce70f2c36a7caef8da8ff04bc8d7d7dae0a7adbbff8f71b3eb89ffd9888fbcffebacfe6ce6f3f0f2f5dcdfe4b8bbc1abb2bfa7adbb23272e2f343c363a433d4149ff8f71bd5438ff8f71ff8f7193ce70457b1aff8a97bd4f5ff2c36a7caef84574baff8f71a7adbbabb2bfff8a9793ce70f2c36a7caef8ff8f71868ea0ff8f71f2c36aff8f71f2c36a4bc8d7868ea0ff8f71868ea07caef8abb2bfff8f71abb2bf868ea0a7adbbf2c36a7caef893ce70abb2bfabb2bfff8a97ff8f714bc8d7abb2bfa7adbbabb2bf7caef84bc8d7ff8f71ff8a9793ce70ff8a97abb2bfabb2bf"),
+    ("dark-equinox", true, "0f1115d7dbe0e9a5460f1115e9a54636c1dd2a2e36f170705ccb89f1ca4777a4f6b58eed36c1ddb9bec6888e98ff9a9783e7a8fce0769fc1ffcfafff78dff4f0f2f5d7dbe0aeb1b6a5abb5888e9808090d16191d1c1f23222529e9a5469f600036c1dde9a5465ccb89008548f17070c84b4ef1ca4777a4f64b75c3e9a546888e98a5abb5f170705ccb89f1ca4770737a36c1dd6b6e7336c1ddf0c040a494f6d7dbe0d7dbe070737ae9a54670737a36c1dd888e98e9a546a5abb570737a888e98e9a546a494f6d7dbe0d7dbe0d7dbe0f1ca475ccb8936c1dda5abb5888e98888e9836c1dda494f6e9a546d7dbe05ccb89f17070a5abb5a5abb5"),
+    ("dark-forest", true, "0a120ed2deb258da980a120e58da98b1d18a2a3f35f66e6058da98e6c45a69afe8dd86c14bc8d5b9c1ad98a293ff917f9af09df7dd7d92cbfbf0abd985e2ede8efd8d2deb29ea98898a2937f9487040a06111a1617201c1e262258da98008549b1d18a58da98a5dc4e558300f66e60cd483df8b65d69afe82f77ac58da987f948798a293f66e60a5dc4ef8b65d42cab4b1d18a62786db1d18af8b65dd2deb2d2deb2acd9a262786df8b65d62786db1d18a7f948758da9898a29362786d7ca483f59b6242cab4cdaef2a9b6a3a9b6a3d7bc6658da98b1d18a98a2937f948798a29342cab460bb83a5dc4e58da98a5dc4ef66e6098a29398a293"),
+    ("dark-github", true, "0d1117c9d1d958a6ff0d111758a6ff58a6ff484f58ff7b723fb950d2992258a6ffbc8cff39c5cfb1bac4878f9affa19856d364e3b34179c0ffd2a8ff56d4ddffffffc9d1d9949ba38b949e878f9a06090f14191f1a1f2520252c58a6ff2777cc58a6ff58a6ff3fb950008212f85149da322fd2992239c5cf007f8958a6ff878f9a8b949ef851493fb950d29922696f7758a6ff6d737b58a6ffd29922d2a8ff79c0ffc9d1d96d737b79c0ff696f7758a6ff878f9affa6577ee7876d737b8b949ed2a8ffff7b7279c0ffff7b72c9d1d9a5d6ffffa657ffa6578b949e878f9a878f9a458cff58a6ffd2a8ffeddeff7ee787ff7b728b949e8b949e"),
+    ("dark-gruvbox", true, "282828ebdbb2ff8426282828ff84268ec07c282828f9554698971ad7992159999cc6759a689d6aa899849b8c7dff4f3ab8bb26fabd2f83a598d3869b8ec07cebdbb2ebdbb2c2b79ab9af9bb3a3932323232f2f2f3636363d3d3dff8426ba4d008ec07cff8426b8bb26747500ff816dbe4636fabd2f88afff5174bfff882bb7a796bdae93ff8470b8bb26fabd2f5595988ec07c8f87838ec07cfabd2fe193a8e193a8ebdbb28f8783fabd2f8f87838ec07cb7a796ff882bb7a7968f8783b7a796b8bb26ff8470e193a8ebdbb2ebdbb2b8bb26fabd2f8fb1a4b7a796b7a796b7a7968ec07c8fb1a4e193a8ff882bb8bb26ff8470b7a796b7a796"),
+    ("dark-lavender", true, "1e1f29f8f8f2bd93f91e1f29bd93f9bd93f944475aff6e6a50fa7bf1fa8c7e9fffff79c66fe4fbd6d6e18e9cceff6e6e69ff94ffffa5afc1ffff92dfa4fffffffffff8f8f2c9cac9c2c2d4989eb2191a242526312b2d3732333ebd93f9845abbbd93f9bd93f948df6e00871dff6e6aca3d3ef1fa8cffb87ba36222bd93f98e9ccec2c2d4ff6e6a50fa7bf1fa8cbd93f9bd93f97c8195bd93f9f1fa8cbd93f9ff79c66fe4fb7c8195bd93f97c81956fe4fb8e9ccebd93f9c2c2d47c81958e9ccef1fa8cbd93f950fa7b8e9cce8e9cceff6e6abd93f96fe4fbc2c2d48e9cce8e9ccebd93f96fe4fbbd93f9ff6e6a50fa7bff6e6ac2c2d4c2c2d4"),
+    ("dark-lunar", true, "0a0c11d6dbe371bbff0a0c1171bbff61a0f4252a35f1707059ce9bfac46361a0f4be95ec4bc8d5b9c2cf818d9dff9a9782eab9ffdc9d71bbffd7b6ff7de8f3f0f3f7d6dbe3b3b7bfa5b2c3818d9d02030513151b191b211f212771bbff2975b461a0f471bbff59ce9b008759f17070c84b4efac4634bc8d500818e71bbff818d9da5b2c3f1707059ce9bfac463686c7661a0f4696c7361a0f4f0c04071bbffd6dbe371bbff686c76d6dbe3686c7661a0f4818d9d71bbffa5b2c3686c76818d9dd6dbe361a0f4d6dbe3d6dbe3d6dbe3fac46359ce9b71bbffa5b2c3818d9d818d9d61a0f471bbffd6dbe3eef3f859ce9bf17070a5b2c3a5b2c3"),
+    ("dark-midnight", true, "000000cfd8dc4b8eff0000004b8eff4b8eff263238ff48572be179ffea004b8effde42ff00e5ffb0bec577919dff777769f0aeffff0079afffed7cff18ffffeceff1cfd8dcbdc4c6b0bec57a909b0000000d0d0d1414141a1a1a4b8eff296bd94b8eff4b8eff2ce179008734ff4857e0243effea00ffa148b159004b8eff77919db0bec5ff48572be179ffea004b8eff4b8eff5f6c734b8effffea004b8eff00e5ff40c4ff5f6c734b8eff5f6c7340c4ff77919d4b8effb0bec55f6c73b0bec5ffea004b8eff2be17977919d77919dff48574b8eff00e5ffb0bec577919d77919d4b8eff00e5ff4b8effff48572be179ff4857b0bec5b0bec5"),
+    ("dark-monochrome", true, "0d0d0dcccccc50bfbe0d0d0d50bfbe50bfbe3a3a3aed756e71c575e0c7666aa2e1bf85cd5ebdbcb0b0b0898989ff958d95dc96f3de9090bff3d7a6e383d5d4e0e0e0cccccca3a3a39c9c9c8989890404041616161c1c1c22222250bfbe007c7c50bfbe50bfbe71c5752a8033ed756ec4514ce0c7666aa2e13f75b150bfbe8989899c9c9ced756e71c575e0c7666e6e6e50bfbe71717150bfbef0c04050bfbeccccccb0b0b06e6e6ee0e0e06e6e6e50bfbe89898950bfbe9c9c9c6e6e6e898989e0e0e0cccccc50bfbeb0b0b09c9c9c9c9c9cccccccb0b0b08989898989899c9c9cb0b0b0cccccce0e0e050bfbe71c575ed756e9c9c9c9c9c9c"),
+    ("dark-monokai", true, "272822f8f8f2fd971f272822fd971fff7a98333333fb538586b42bb3b42b798ed9a180df56adbce3e3dd919191ff7a98a6e22ee2e22e819affb791ff66d9eff8f8f2f8f8f2bebfb8b8b8b8aaa59122231d2e30293536303b3d36fd971fb65f00ff7a98fd971f9ad41e527c00ff7a98c9496ae6db74798ed95a6db5fd971faea995b8b8b8ff7d9ba6e22ee6db7466d9efff7a9888877ca6e22ee6db74ba94fffd971ff8f8f288877ca6e22e88877cba94ffe6db74a6e22eaea99588877caea995a6e22eff7d9bba94ffff7d9bf8f8f2e6db7466d9eff8f8f2aea995aea995aea99566d9efba94ffff7d9bfd971fa6e22eff7d9bb8b8b8b8b8b8"),
+    ("dark-nebula", true, "0a0912e0d4ecdc69de0a0912dc69de27c0d12b1b3df663753fcba8f8b6568798fedc69de27c0d1bdb2c99286a0ff8e966fe7c5ffce88a6b5ffed9ced66dfeff2d7ffe0d4ecb6adc3b0a6b990889b01010314131c1a1923201f29dc69deb543b827c0d1dc69de3fcba8008466f66375cd3c54f8b6568798fe5d6accdc69de9286a0b1a5bcf663753fcba8f8b6567359c327c0d179688f27c0d1f0c040dc69def2d7ff27c0d179688ff2d7ff79688f27c0d19286a0dc69deb1a5bc79688f9286a0dc69dea791faf2d7fff2d7fff2d7fff8b6563fcba827c0d1b1a5bc9286a09286a027c0d1a791fadc69def2d7ff3fcba8f66375b1a5bcb1a5bc"),
+    ("dark-neon-noir", true, "050507d8d8e0ff2bd6050507ff2bd600e5ff4a4a55ff3b5c39f58affc8574d8bffff2bd600e5ffd8d8e08b8b98ff6b857dffb5ffdd8f7aa9ffff7ae68ff4fff4f4f8d8d8e0afafb6a9a9b78b8b9800000010101417171b1d1d21ff2bd6d300af00e5ffff2bd600e5ff007b8dff518cd5226affc857ff8b5cbd501dff2bd68b8b98a9a9b7ff518c00e5ffffc857ac399200e5ff6a6a7600e5ffffc857ff2bd68ff4ffd8d8e0ac3992ff2bd66a6a7600e5ff00abc4ff2bd6a9a9b7ac39928b8b9800e5ffff2bd6ffc857ff518ca9a9b78ff4ffad74ffd8d8e0a9a9b78b8b98a9a9b700abc400e5ffff2bd6ff518c00e5ffff518ca9a9b7a9a9b7"),
+    ("dark-nord", true, "2e3440d8dee962c5e02e344062c5e088c0d03b4252e38189a3be8cebcb8b81a1c1b892b188c0d0e5e9f08f9ebae38189a3be8cebcb8b81a1c1b892b18fbcbbeceff4dde4efc7cedabdc7dbb0bacd292f3a353c483c434f43495662c5e0007e9888c0d062c5e0a7c290637c4dff9fa6b05860ebcb8b99aaff626fbf88c0d0abbad7b9c7e4ff9fa6a7c290ebcb8b97bdeb88c0d08d97aa88c0d0f0c040d5aecd95c2c1d8dee9b9c7e488c0d08d97aa88c0d0b9c7e49cbdded8dee98a95adb9c7e488c0d09cbdded5aecd9cbddeeceff4a7c29095c2c1d8dee9b9c7e4abbad7b9c7e497bdeb9cbdded5aecd95c2c1a7c290ff9fa6b9c7e4b9c7e4"),
+    ("dark-ocean", true, "050a1ae0e1ddff8b6d050a1aff8b6d6fffe91b263bff6f5e7fd88fffd1664f9de8c58fe03ec8c5c0cad67293b3ff968aa3ecb0ffdd9085c4ffdfaef56fffe9f4f6f8e0e1dda8abae97a6b78191a10001080d1425131a2c192032ff8b6dbd50346fffe9ff8b6d79f0c6008762ff6f5eca3e31ffd1664f9de8297ac2ff8b6d7293b38ea7c4ff6f5e79f0c6ffd1663ec8c56fffe96071856fffe9f0c0406fffe9d4a5ff79f0c6607185ff8b6d6071856fffe97293b3ff8b6d8ea7c46071857293b3ffd1666fffe95bc0be8ea7c48ea7c4ff8b6d5bc0bea7f0e88ea7c47293b38ea7c460aaf33ec8c56fffe9d4a5ff79f0c6ff6f5e8ea7c48ea7c4"),
+    ("dark-one", true, "282c34d2dae7e6c078282c34e6c07859b9c53f4451f0646e8cc265d18f524aa5f0ca6be742b3c2d7dae08b93a4ff616ea5e075f0a45d4dc4ffde73ff4cd1e0e6e6e6d2dae7b0b7c3a7aebda4acba23272e2f343c363a433d4149e6c0788e6b1f59b9c5e6c07898c379567d36ff878fbd4c57d7a06b4aa5f00d77bfe5c07ba7afbda7aebdff8a9298c379dba36e64b2f259b9c5888f9c5dbdc9f0c040df90f6df90f65dbdc9888f9ce5c07b888f9c67b5f6a7afbde5c07ba7aebd888f9ca7afbd67b5f6df90f6dba36eabb2bfabb2bf98c379e5c07bff8a92a7aebda7afbda7aebd67b5f682aeffdf90f6e5b9ff98c379ff8a92a7aebda7aebd"),
+    ("dark-poimandres", true, "1b1e28c2c8ea00ced11b1e2800ced1a3aacd1b1e28e57ab05de4c7fffac289ddfff087bd89ddffffffffc2c8eae57ab05de4c7fffac2add7fff087bdadd7ffffffffc2c8eaacb1cea7abc08e9faf161923222530282c362f323d00ced1008487a3aacd00ced15de4c7007f68e57ab0b24c82fffac289ddff1b789700ced183a1bba3aacde57ab05de4c7fffac26c8194a3aacd6c81947ac6b600ced100ced100ced1c2c8ea6c81945de4c7a3aacd7ac6b600ced15de4c7a3aacd6c8194a3aacd5de4c77ac6b6f087bd7ac6b6c2c8ea00ced100ced100ced1a3aacd83a1bba3aacd5de4c700ced1f087bde57ab05de4c7e57ab0a3aacda3aacd"),
+    ("dark-rainforest", true, "080c0ad4ddd5bb80e9080c0abb80e9f78b391e2a20f06b6869c676e1b94267aaedbb80e94cc5b3a6b5aa809184ff908a92e59bf6d56b8fc6ffd6a6fd7ce3d3e4ebe5d4ddd5b1b9b2a6b5aa809184010202111613171c191d221fbb80e9975cc2f78b39bb80e969c6761c8135f06b68c84647f78b3967aaed2f72b1bb80e9809184a6b5aaf06b6869c676f78b39627465f78b39616f63bb80e9f0c040bb80e9bb80e969c676627465e1b942616f63bb80e9809184f78b39a6b5aa627465809184f78b39bb80e9e1b942a6b5aaa6b5aa69c676bb80e9a6b5aaa6b5aa80918480918469c676bb80e9f78b39e1b94269c676f06b68a6b5aaa6b5aa"),
+    ("dark-reef", true, "070b10d3dde6f98662070b10f98662b383ef1c2e3bf15f7a74c878f3c35161a5f0b383ef42c4dba6b8c77b8f9eff8d9d9ee6a0ffda7d8cc2ffcba5ff7ce3f7e6edf3d3dde6b3bdc5a6b8c77c8f9d01010310151a161b201c2126f98662b94c29b383eff9866248c6a8008167f15f7ac93959f3c35161a5f03377bff986627b8f9ea6b8c7f15f7a48c6a8f3c351587185b383ef62727ef98662f0c040b383efb383ef48c6a8587185f3c35162727ef986627b8f9ef98662a6b8c75871857b8f9ef98662b383eff3c351a6b8c7a6b8c748c6a8b383efa6b8c7a6b8c77b8f9e7b8f9e42c4dbb383eff98662f3c35148c6a8f15f7aa6b8c7a6b8c7"),
+    ("dark-retro", true, "0a0a0affb000ffc6330a0a0affc633ffc6331a1510ff6b6b88dd66ffdd3366b3ffe07ad066d9cce6d6b8998970ff9090aaee88ffe68082c0fff0a0e87defdafff4dcffb000dba245b0a391988b790101011414141a1a1a202020ffc6338e6500ffc633ffc63388dd66328600ff6b6bca3940ffdd3366b3ff2978c0ffc633b78129da951eff6b6b88dd66ffdd33da951effc63388642b66b3fff0c040ffc633ffc633ffb000da951effc63388642b66b3ffb78129ffc633da951e88642bb78129ffb000ffc633ffc633da951eda951effe680ffb000ffb000da951eb78129b78129da951effb000ffc633ffe68088dd66ff6b6bda951eda951e"),
+    ("dark-rose-pine", true, "191724e0def4c5a6ea191724c5a6ea9ccfd826233aeb6f92498ba7f6c1779ccfd8c4a7e7ebbcbae0def4908caaeb6f92498ba7f6c1779ccfd8c4a7e7ebbcbae0def4e0def4a9a7bba09db29592a714121e201e2b2624322c2b39c5a6ea7f62a09ccfd8c5a6ea9ccfd8497a82eb6f92c34b70f6c177f29a88b15f4fc4a7e79591afa09cbaeb6f929ccfd8f6c1775b9db99ccfd876738b9ccfd8f6c177c4a7e7ebbcbae0def476738bc4a7e776738b9ccfd8a09cbac4a7e79591af76738b9591afebbcba5b9db9ebbcbaa09cbaa09cbaf6c1779ccfd8e0def4a09cba9591afa09cba5b9db99ccfd8c4a7e7e0c1ff9ccfd8eb6f929591af9591af"),
+    ("dark-sakura", true, "1e181af2e4e8fa6e9c1e181afa6e9cfa6e9c3a3033e5737381c784f6c75564b5f6f48fb14dd0e1e0e0e0a7969cffa09ca0eaa4f9e77ba1d4ffffb5d080deeafafafaf2e4e8cbbfc3cab8bea7969c191315251f212c2527322b2efa6e9cc53d6ffa6e9cfa6e9c87d38c347f3df98281c35254f9e77bef9e68af632cfa6e9ca7969ccab8bef9828187d38cf9e77b7ec6fffa6e9c787878fa6e9cf9e77bfa6e9cf48fb1f8bbd0787878fa6e9c7878787ec6ffa7969cfa6e9ccab8be787878cab8bef9e77b7ec6ff87d38ca7969ca7969cf98281fa6e9cf48fb1cab8bea7969ca7969c7ec6fff48fb1fa6e9cf9828187d38cf98281cab8becab8be"),
+    ("dark-slate", true, "2e3440e9eff77cbdff2e34407cbdff7cbdff3b4252f47a7968ca80f1c45e6fa7eec689d94fccd9cbd2db94a0aeffa09c8ce6a0fedf8096c4ffdfaaef88e6f0f2f5fbe9eff7bec4cfb3bdcab1bccb292f3a353c483c434f4349567cbdff3676b37cbdff7cbdff6ecc8a1f8548ff9d9ab05656e4b7504fccd9007a867cbdffb1bccbb3bdcaff9d9a6ecc8ae4b7509bb8fa7cbdff8f97a97cbdffe4b7507cbdff5cc9c29bb8fa8f97a95fc7db8f97a99bb8fab3bdca7cbdffb3bdca8f97a9b1bccbe4b7509bb8fad6a5f4b3bdcab3bdca6ecc8a7cbdff5fc7dbb3bdcab1bccbb3bdca9bb8fa5fc7db7cbdffff9d9a6ecc8aff9d9ab3bdcab3bdca"),
+    ("dark-solarized", true, "002b36b5c8ca4cabf4002b364cabf444b5ab073642fa5148859900b589003093daef52992aa198eee8d56b93a0e765357a91987a91998394967f86db93a1a1fdf6e3bfd2d49cb4b995acb591a9b000253008333e11394519404c4cabf40073b844b5ab4cabf499ae2c657700ff7e72c94d45cb9e2c2aa19800807850aff891a9b095acb5ff7e729db231cb9e2c73899044b5ab608c9a49b9afcb9e2c969ef549b9af96a8aa738990cb9e2c73899050aff891a9b0cb9e2c91a9b073899091a9b050aff89db23149b9af9db23196a8aa49b9afcb9e2c50aff891a9b091a9b091a9b049b9af50aff8969ef5ff76af9db231ff7e7291a9b091a9b0"),
+    ("dark-solstice", true, "0a0f1cc7d2e343d2b10a0f1c43d2b185b8f213213ae06b6b66da85f0c37a6499e8c77dd84acbe2b4c0d27e8a9ff08d8d99efb0fed48d85b8f2d9a6e683e6f5e8eef7c7d2e3a2abbc9aa5b8808a9c040612121725181d2c1e233243d2b1007e6485b8f243d2b166da85008535e06b6bc35153f0c37a6499e84376c243d2b1838fa49aa5b8e06b6b66da85f0c37a5f708d85b8f269728543d2b1f0c04043d2b1c7d2e385b8f25f708dc7d2e35f708d85b8f2838fa443d2b19aa5b85f708d838fa485b8f29390f843d2b1c7d2e3c7d2e3f0c37a66da85c7d2e39aa5b8838fa4838fa485b8f243d2b1c7d2e3e4edf966da85e06b6b9aa5b89aa5b8"),
+    ("dark-starfall", true, "0a0c10d6d9e0f2c45a0a0c10f2c45a5896d9151821e064646cc98ff2c45a5896d9a77fd64ac4d9b8bcc6838891f08a8a94dcaeffd98a8cbefac3a3e680e3f2f2f3f6d6d9e0a8abb1a0a5ae83889102030413151a191b201f2126f2c45a986d005896d9f2c45a6cc98f1d834ee06464c34a4cf0a35c5896d93774b5f2c45a838891a0a5aee064646cc98ff0a35c676b765896d96a6b705896d9f2c45af2c45affd98affd98a676b76ffd98a676b765896d9838891f2c45aa0a5ae676b76838891f2c45aa789f0ffd98affd98affd98ae07a3f6cc98f5896d9a0a5ae8388918388915896d9a789f0e07a3ff2c45a6cc98fe06464a0a5aea0a5ae"),
+    ("dark-sunset", true, "120d18eadcd8ff9e4a120d18ff9e4affc3452a1f35f8574389d281ffc3457b9ef3d66ce74fcbdacfc0c89387bcff866fb0e6a8ffd97aa1bcfffbaee27de8f1fbf0eceadcd8b1a6a7a7a1b28f8ca109050f1a1521201b2727212dff9e4ab15700ffc345ff9e4a89d281377e31f85743da3927ffc3457b9ef35170c1ff9e4a9089b1a7a1b2f8574389d281ffc3457a678bffc345716a7aff6b35ff9e4afbaee2fbaee2ffb296716a7affc345716a7aa287fe9089b1ff9e4aa7a1b2716a7a9689a2ffc345a287feffb296c9bdd0b3a8bafa9c32d66ce7ff866fa7a1b29089b1a7a1b2b49ce1a287fed66ce7fbaee289d281f85743a7a1b2a7a1b2"),
+    ("dark-swamp", true, "080d0cd0dcd6f2c35b080d0cf2c35b46ccc22b3a36e06b6b4ed184f2c35b5b9ddfb583c947c5d2b3c4bb778e83f0909087eeb0f7d78b88c0f9cfa6e085e3ece6efead0dcd6aab5b09ab1a6788e83010303111615171c1b1d2221f2c35b986c0046ccc2f2c35b4ed184008941e06b6bc35153fb9f445b9ddf387abaf2c35b778e8397b2a5e06b6b4ed184fb9f4463736f46ccc264737046ccc2f0c040f2c35b46ccc24ed18463736ff2c35b64737046ccc2778e83f2c35b97b2a563736f778e83f2c35b46ccc2f2c35b97b2a597b2a54ed18446ccc297b2a597b2a5778e83778e8397b2a546ccc2f2c35b4ed1844ed184e06b6b97b2a597b2a5"),
+    ("dark-synthwave", true, "0c0c0cd0d0d9ff4c9d0c0c0cff4c9df222ff5c2c6dff49542ee59dffd3190080fff222ff00d4e6d0d0d9a7a6b4ff888e72f1b8ffe66d4da6ffef9af200fffff4f4f8d0d0d9adadb3a7a6b4988b9d0303031515151b1b1b212121ff4c9dd5197af222ffff4c9d00ffff007e7fff4954e0253bffd3190080ff006fedff4c9da67fb5a7a6b4ff495400ffffffd319912afff222ff8e5ca100ffffffd319ef9af2ef9af2d0d0d9912afff222ff912aff00ffffa67fb5ff4c9da7a6b48e5ca1a67fb5ffd319f222ffef9af2ff4c9dd0d0d9ff901f00ffffd0d0d9a7a6b4a67fb5a7a6b4a778fff222ffff4c9d00ffff00ffffff4954a7a6b4a7a6b4"),
+    ("dark-taiga", true, "0b100de7efe75bc7ea0b100d5bc7eae7efe72a3a31e06a6a5ad791e4b24d709fe9c98ad05bc7eab8c2bb818d83f08c8893e0a8ead07f99bfffe7b2ed90e3f7f5f9f5e7efe7a9b0a99ca89e818d83040705131815191e1b1f24215bc7ea007fa0e7efe75bc7ea9cc86c598122e06a6ac35052e4b24d709fe94672b95bc7ea818d839ca89ee06a6a9cc86ce4b24d62746ae7efe767746d5ad791f0c040e7efe7e7efe75ad79162746ae7efe767746d5bc7ea818d835ad7919ca89e62746a818d83e4b24d5bc7ea9cc86c9ca89e9ca89e5ad7915bc7eae7efe79ca89e818d83818d839ca89e5bc7ea5ad791e7efe79cc86ce06a6a9ca89e9ca89e"),
+    ("dark-terminal", true, "050505cccccc7ef4730505057ef4737ef473333333f3281f00cd00cdcd003b6cffdb2bdc00cdcde5e5e57f7f7fff726900ff00f7e1195c8cffff00ff00ffffffffffccccccb4b4b4adadad8484840000001010101717171d1d1d7ef473008a007ef4737ef47301d680007f3fff544cd62728f7e1193b6cff3564f67ef473848484adadadff544c01d680f7e11900aaff7ef4736c6c6c7ef473f7e1197ef47300cc0000aa006c6c6c7ef4736c6c6c00aaff8484847ef473adadad6c6c6cadadadf7e11900aaff7ef473848484848484ff544c7ef47300ffccadadad84848484848400aaff00ffcc7ef473ff544c01d680ff544cadadadadadad"),
+    ("dark-tokyo-night", true, "1a1b26c0caf5bb9af71a1b26bb9af77dcfff15161ef7768e9ece6ae0af687aa2f7bb9af77dcfffa9b1d67a85b3ff899d9fe044faba4a8db0ffc7a9ffa4daffc0caf5c0caf5969ec09096aa9499ad15162121222e2728342d2f3abb9af78261b87dcfffbb9af79ece6a507b09f86663cf3f41e0af687aa2f74f74c5bb9af78f98bf8d98c5fd6a679ece6ae0af687aa2f77dcfff7278947dcfffe0af68bb9af77aa2f7c0caf57278947aa2f77278941abc9c8f98bfff9e648d98c57278948d98c57aa2f7a989e5ff9e6489ddffa9b1d69ece6a2ac3dec0caf58f98bf8f98bf8f98bf7aa2f77dcfffbb9af7c9a0ff9ece6af7768e8d98c58f98bf"),
+    ("dark-tundra", true, "0b0f12e3e9f051dbc10b0f1251dbc1e3e9f02a3a46f1707062cf77e5bb4d64a2e7b98ee54dc7dba2b0be7e8b98e48c8c89eb9fe4cb7594c5ffd7b7fb89e5f3f3f6fae3e9f0b0b5bba2b0be7e8b9804060913171b191d211f232751dbc100846fe3e9f051dbc162cf77008833f17070c84b4ee5bb4d64a2e73875b751dbc17e8b98a2b0bef1707062cf77e5bb4d627380e3e9f0646f7851dbc1f0c040e3e9f0e3e9f051dbc1627380e3e9f0646f7851dbc17e8b9851dbc1a2b0be6273807e8b98e5bb4d51dbc1e5bb4da2b0bea2b0be62cf7751dbc1e3e9f0a2b0be7e8b987e8b98a2b0be51dbc1e3e9f0e5bb4d62cf77f17070a2b0bea2b0be"),
+    ("dark-twilight", true, "15142ae2dceaef7e3c15142aef7e3cde6d9d4a3b73ed64686cc48fe8c76a7d8fe0d275c146c6cab8b1c6938da1ee8a8c93d9aef2dc94a3b0f0de9ad082e0e3f3effae2dceaafabbdaca5ba938da10f0e241c1b3222213928283fef7e3cbc5000de6d9def7e3c6cc48f21804fed6468c53f48fcb4527d8fe05d6dbbef7e3c9791a5aca5baed64686cc48ffcb452737197de6d9d72728e46c6caf0c040de6d9df2b36ff2b36f737197f2b36f73719746c6ca9791a5ef7e3caca5ba7371979791a5ef7e3ca58becde6d9dc7bfd4c7bfd4f2b36f6cc48f46c6caaca5ba9791a59791a546c6caa58becde6d9df2b36f6cc48fed6468aca5baaca5ba"),
+    ("dark-volcanic", true, "100908ebdfd8ff7a3d100908ff7a3df3c24f3a201cff5c5c53d08bf3c24f61b1e6c97bb64bc7bec9bab195837bff8a807dd9a8f8d97f8dccf9e0a3d088e5daf6ece6ebdfd8ada29db19a9195837b0401011a1211201917271e1dff7a3dca4900f3c24fff7a3d53d08b008849ff5c5cd5323af3c24f61b1e62378aaff7a3d95837bb19a91ff5c5c53d08bf3c24f82635ef3c24f7c6764ff7a3df0c040f2a53a61b1e6f3c24f82635ef2a53a7c6764ff7a3d95837bff7a3db19a9182635e95837bf2a53aff7a3d53d08bb19a91b19a91f3c24f61b1e661b1e6b19a9195837b95837bb19a91ff7a3df3c24ff2a53a53d08bff5c5cb19a91b19a91"),
+    ("graphite", true, "1c1e22e8eaedf0d0501c1e22f0d05092b0f4404550f0777a77c77ef0d05082acf0c893de5ecad6c4c8d0979daeffa5a499e39efcea7f96c0fedfaff27de8f3f4f4f6e8eaedb5b7bba9afc0979dae17191d23252a292c30303236f0d050866c0092b0f4f0d05077c77e31813cf0777abd494ff6a14f82acf04c73b3f0d050979daea9afc0f0777a77c77ef6a14f7b808c92b0f47b808692b0f4f0c04092b0f4e9b276e8eaed7b808cf0d0507b808c92b0f460bfdff0d050a9afc07b8086979daef0d05092b0f489d298c0c4caa8adb8e9b27660bfdfe8eaeda9afc0979daea9afc060bfdf92b0f4e9b276f0d05077c77ef0777aa9afc0a9afc0"),
+    ("light", false, "f8f8f83b3b3b007173f8f8f8007173436868000000b8161f006c025e60000451a5bc05bc00647d555555666666d12a320080026f7200136ec7a844a9007891a5a5a53b3b3b5f5f5f6767676d6d6debebebf3f3f3eeeeeef2f2f2007173007173436868007173497549497549a24e4ea24e4e8e67160451a50451a54368686d6d6d676767a24e4e4975498e671649719a4368688989894975498e67167952bd4368684975496767678e671667676749719a6d6d6d497549676767676767008000795e260000ff007e52000000000000a315151b77910010806767676d6d6d6d6d6d49719a436868875f878b008b497549a24e4e676767676767"),
+    ("light-arctic", false, "fafbfc3b4252007f81fafbfc007f814177863b42529b414b51683a795b183f618a785672326978a5abb64c566ab25660627a4b8b6e2e5775948b67854f7a79eceff43b42524d525e4d566769707bedeeeff5f6f6f0f1f1f5f5f6007f81007f81417786007f815f77485f77489b414b9b414b896b2c3f618a3f618a4c777769707b4c566a9b414b5f7748896b2c5472904177868288945f77488c6b008864824c7777434c5e8288943f618a82889454729069707b4177864c566a8288946371804177864f719b8864824c566a4c566a5f77484c7777434c5e4c566a69707b69707b5472904177868864827865a35f77489b414b4c566a4c566a"),
+    ("light-aurora-day", false, "fbfcfd2f3b3a087f68fbfcfd087f684574972f3b3aaa3844006f47765d0026639c934380006c70a9b6b463716fc04b550083548c6e003a75b0a75592107f84e6f0f12f3b3a4b53534f5f5c63716feeeff0f6f7f7f1f2f2f6f6f7087f68087f68457497087f68007f51007f51b6434db6434d94660026639c26639c3b7a6963716f4f5f5cb6434d007f51946600838c8d4574978591924574978b6a0096606d2f3b3a2f3b3a838c8d3b7a69838c8d45749763716f96606d4f5f5c838c8d63716f3b7a6945749796606d2f3b3a2f3b3a946600007f512f3b3a4f5f5c63716f63716f52766a3b7a6945749796606d007f51b6434d4f5f5c4f5f5c"),
+    ("light-canyon", false, "f8f1ea4a3b33aa4e1cf8f1eaaa4e1c8f5f003d302aa2362a4b631d7258003f5c86844671326265bba8977f614cb7493c5b75308868004f6e98985782457477fff8f14a3b33584b44655448766458ebe4def2ece5ede7e0f2ebe5aa4e1caa4e1c8f5f00aa4e1c58712c58712cad4134ad41348f5f003f5c863f5c86aa4e1c7f614c6f503bad413458712c8f5f009381728f5f0092817158712c846500aa4e1c58712c3c6c6f938172aa4e1c9381723c6c6f7f614c58712c6f503b9381727f614c3c6c6faa4e1c8f5f006f503b6f503b58712c3c6c6f6e5a506f503b7f614c7f614c8f5f00aa4e1c3c6c6f58712c58712cad41346f503b6f503b"),
+    ("light-catppuccin", false, "eff1f54c4f69781fdbeff1f5781fdb0072845c5f77b6002e196900835000004cdaab008800646aacb0be686b81d20f391f7d009a5f001961f0c0289b00787fbcc0cc42455f54576b5d5f72646677e3e4e8eaecefe5e7eaeaebef781fdb781fdb007284781fdb1c73001c7300d10e39d10e398e5700004cda004cda781fdb6466775c5f77d10e391c73008e57004958c90072847e828d1c73008e5700781fdb1c73001c730066687cd10e39006f744958c9004cd7006f74a6368ba6368b66687c155dec8738eeb6440000709e66687c1e7a00965c004c4f69636776646677636776004cd7007284781fdba6368b1c7300d10e3963677663667c"),
+    ("light-cirrus", false, "fafbfd2f36403872a4fafbfd3872a42c6daa2f3640b03438006e46805a0021639f814b98006a74b8c2d1656c7acb3f42008254966a002a75ba9659b0007e8ae4e8ef2f36404c51584b5566656c7aedeef0f5f6f7f0f1f2f5f5f73872a43872a42c6daa3872a4007f51007f51ba3e40ba3e40a06000006a74006a743a72a3656c7a4a5568ba3e40007f51a06000868a902c6daa8488902c6daa8b6a002c6daa2f36402f3640868a902c6daa868a903a72a3656c7a3a72a34a5568868a90656c7a2f36402c6daa3a72a32f36402f3640a06000007f512f36404a5568656c7a656c7a4a55683a72a32c6daa1f5f9e007f51ba3e404a55684a5568"),
+    ("light-coral", false, "fff8e137474fc53c00fff8e1c53c00c53c0037474fd32f2f066a167e5700005bac8e24aa006973cfd8dc46606bbf00131a7e24946800006fc3ab47bc007c8aeceff137474f4c55544a5f695d7079f2ebd5f9f3dcf4eed7f9f2dcc53c00c53c00c53c00c53c001a7e241a7e24d32325d32325806b00005bac005bacc53c005d707946606bd323251a7e24806b00006fc3c53c0080888cc53c00806b00c53c00c9380000788880888cc53c0080888c006fc35d7079c53c0046606b80888c546e7a806b00006fc31a7e245d70795d7079d32325c53c0000788846606b5d70795d7079006fc3007888c53c00d323251a7e24d3232546606b46606b"),
+    ("light-cyberpunk", false, "f5f5f71b1b2ac200b4f5f5f7c200b4d300641b1b2abe003e006b40725b000050e2a8009c00677ae8e8ea59595ed30064007f4d866c002d69dec200b4007a91ffffff1b1b2a53545f59595e6b6b71e9e8eaf0f0f1ebebecf0eff1c200b4c200b4d30064c200b4007b4a007b4ad30064d30064776d009a44299a4429c200b46b6b7159595ed30064007b4a776d0000739bd300646b6b71007b4a876700c200b4d30064b500d800739bc200b400739b00739b8e44ad007b4a8e44adc200b46b6b70c200b4b500d8007b4a8e44ad6b6b70d3006400739b1b1b2a8e44ad6b6b716b6b7100739b8e44adc200b4b500d8007b4ad3006459595e59595e"),
+    ("light-dawn", false, "faf7f22d34409e5c31faf7f29e5c31446f9e2d3440ae31350068447d57003f6087983f6e00686dddd5ca626977c93c40047c519368004c729fb14c82007c82f3ece22d34404a4f574b5563626977edeae6f4f2edefede8f4f1ed9e5c319e5c31446f9e9e5c31047c51047c51b83b3db83b3d9a5f003f60873f60879e5c316269774b5563b83b3d047c519a5f00768da4446f9e878b93446f9e8f641a446f9e8c5a2b2d344081848d8f641a81848d446f9e6269778f641a4b556381848d6269778f641a446f9e4d6f972d34402d34409a5f00047c512d34404b55636269776269774b5563446f9e8f641a826753047c51b83b3d4b55634b5563"),
+    ("light-dunes", false, "fbf3e63b2f25007a74fbf3e6007a749c5b003b2f25a23a30505f007956002d608487476d2d6461d8c3a077604dbc463b61711a8f660039729b9e5581397774fff8ed3b2f255a504568574a726254eee6daf5eee1f0e9dcf5ede1007a74007a749c5b00007a7461711a61711aac4338ac4338975e002d60842d60843c736f77604d6c5644ac433861711a975e009783629c5b0090826d3c736f8666009c5b003c736f4f6f7d9783629c5b009783624f6f7d77604d3c736f6c564497836277604d4f6f7d9c5b00975e006c56446c564461711a3c736f6c56446c564477604d77604d3c736f9c5b004f6f7d61711a61711aac43386c56446c5644"),
+    ("light-eucalyptus", false, "e0f7fa19282f00786be0f7fa00786b00776b37474fb8151b16691e7a55000058b18e24aa00656fcfd8dc4c6976d32325247d2b906500006ec2a541b6007885eceff119282f31424837474f526872d4eaeddbf2f4d6edefdbf1f400786b00786b00776b00786b247429247429c62828c62828935f000058b10058b100776b4c697637474fc62828247429935f0000796b00776b80888c00776b935f0000776b00796b00695c80888c00776b80888c0060644c697600776b37474f80888c37474f935f0000796b2a792e516e7b516e7bc6282800776b00776b37474f4c69764c697600796b00776b00776bc62828247429c6282837474f37474f"),
+    ("light-forest", false, "f5f3ed2d4a2c4a763bf5f3ed4a763b4c753f2d4a2ca636233e66317a560032608687476d1d6666c2c6a7635d50c1432d4b793c9066003e729d9e5580287979f8f6e82d4a2c495c46635d50766959e8e6e1efeee8eae9e3efede84a763b4a763b4c753f4a763b5f704c5f704cb34b00b34b00636b2f3260863260864c753f7e6749635d50b34b005f704c636b2f6370394c753f83876a5f704c8666004f5c2e6370393d5a3c635d50636b2f83876a4c753f7e67495f704c635d5083876a635d50636b2f3d5a3c6370393d5a3c636b2f7e67494f5c2e4c753f635d507e67495f704c6370394c753f3d5a3c2d4a2c5f704cb34b00635d50635d50"),
+    ("light-frost", false, "f1faff37474f0074aaf1faff0074aa0074aa37474fbe111c0c6d1a7d58000060b58e24aa006973cfd8dc435f6dd729291e81289368000076b6ab47bc007c8aeceff137474f48555c4a5e685c6f79e4edf2ecf5f9e7f0f4ecf4f90074aa0074aa0074aa0074aa0e7f1e0e7f1ed61e18d61e18796e009f43119f43110074aa5c6f79435f6dd61e180e7f1e796e000070bd0074aa80888c0074aa796e000074aa0078880073b180888c0074aa80888c0070bd5c6f790074aa435f6d80888c55717f796e000070bd0e7f1e5e707a5e707ad61e180074aa007888435f6d5c6f795c6f790070bd0078880074aad61e180e7f1ed61e18435f6d435f6d"),
+    ("light-github", false, "ffffff1f23280969daffffff0969da0969da24292fcf222e1163294d2d00005dc67641d0006e756e778157606aa40e261a7f37633c010072dd8958d9127e9568707a1f2328585b6059636e68707af2f2f2fafafaf5f5f5f9f9f90969da0969da0969da0969da1a7f371a7f37cf222ecf222e9a6700006e75006e750969da68707a59636ecf222e1a7f379a6700848c920969da848c921a7f379a67008250df0550ae1f2328848c920550ae848c920969da656d76953800116329848c926b747e8250dfcf222e0550aecf222e1f23280a3069953800953800656d7668707a68707a0969da1a7f379a67008250df1a7f37cf222e59636e59636e"),
+    ("light-glacier", false, "f2f7fa1f303b246ba1f2f7fa246ba14170981f303ba33d3a1a6b397d57001660967d4b88006771c4d6e25d6c77bd4946267f47936700417098925a9f007b86fafdff1f303b4a586151626d5d6c77e5eaededf2f4e8edefedf1f4246ba1246ba1417098246ba1257965257965ac4541ac45419661005460b35460b3246ba15d6c7751626dac4541257965966100768792417098838b8f246ba1876800246ba1257965246ba1768792246ba17687924170985d6c7725796551626d7687925d6c77417098246ba196610051626d51626d257965246ba151626d51626d5d6c7751626d417098246ba1257965966100257965ac454151626d51626d"),
+    ("light-gruvbox", false, "fbf1c73c3836236f45fbf1c7236f45467949665c54cc241d72710093650037777aa255794679497c6f64786a5b9d0006625e008352000766788f3f712e67463c38363c38364a45385049456e5f51eee4bbf5ecc2f0e7bdf5ebc2236f45236f45467949236f456864006864009d00069d00068956004c62b34c62b3336c4a6e5f515049459d000668640089560037777a4679498e7f656864008956008f3f71336c4a686400665c54895600665c540766786e5f51686400665c54665c546e5f516864009d00068f3f713c38363c3836686400895600076678665c546e5f516e5f51076678336c4a8f3f718f3f716864009d0006665c54665c54"),
+    ("light-haze", false, "fbf6ee3f3a33916418fbf6ee9164184b70913f3a33a9383b11683c7d58003e61828f466c01696de3d8c96e6861c44347297b4e9368004b7399a7547f0d7c81fffaf33f3a3356514a5f5a526e6861eee9e2f5f1e9f0ece4f5f0e99164189164184b7091916418297b4e297b4eb24042b240429f5d0001696d01696d9164186e68615f5a52b24042297b4e9f5d009187794b70918c857b4b70918868009e5e008a5a2c3f3a338f86799e5e008f86794b70916e68619164185f5a528f86796e68619e5e004b70919164183f3a333f3a339f5d005a73573f3a335f5a526e68615f5a525a73574b70919e5e00916418297b4eb240425f5a525f5a52"),
+    ("light-honeycomb", false, "fffde74e342e956700fffde79567009567004e342ec1161f13701d835a000061b58e24aa006871d7ccc886685ddb2d2c22842b9a6a000075ceab47bc007b89efebe94e342e503d3357433c806a63f2f0dbf9f8e2f4f3ddf9f7e2956700956700956700956700217a28217a28d32f2fd32f2f9567000061b50061b595670086685d5d4037d32f2f217a28956700b057009567009a8852956700956700956700bb4f00b057009a88529f62009a8852c6440086685d9567005d40379a88525d4037956700b0570028802e88695e88695ed32f2f956700007b895d403786685d5d4037b05700007b89956700d32f2f217a28d32f2f5d40375d4037"),
+    ("light-lagoon", false, "eef6f824434f106d94eef6f8106d940d78722b44509e3735006a4b7e560004648a834490006865b8cbd34a616fb14c3d1f7d5c9466000c76a39954a4137b76ddebf024434f4159624d606c5a6d78e2e9ebe9f1f2e4ecede9f0f2106d94106d940d7872106d941a7a581a7a58ac4441ac4441b14c3d5460b35460b3166d935a6d784a616fac44411a7a58b14c3d76868c0d78727c898d166d93876700166d931a7a580d787276868c166d9376868c0d78725a6d781a7a584a616f76868c5a6d780d7872166d93b14c3d4a616f4a616f1a7a58166d934a616f4a616f5a6d784a616f0d7872166d931a7a58b14c3d1a7a58ac44414a616f4a616f"),
+    ("light-lavender", false, "f3e5f5311b92764eb9f3e5f5764eb9764eb93a2d55b100110064116f52000056a3881ca4005f69d1c4e96f6480c6292e10781e8562000069ba9c38ad007281ede7f6311b923e3686454456696275e6d8e8eee0efe8dbeaeddfef764eb9764eb9764eb9764eb9077519077519c9131bc9131b776300923c09923c09764eb96b5f804527a0c9131b0775197763005e35b1764eb985789a764eb9776300764eb9673ab75e35b185789a764eb985789a5e35b16b5f80764eb94527a085789a4527a07763005e35b1077519764eb9764eb9c9131b764eb9006f7d4527a06b5f806b5f805e35b1006f7d764eb9c9131b077519c9131b4527a04527a0"),
+    ("light-meadow", false, "f3f7f12f3a307a5bbff3f7f17a5bbf37733f2a332ba23a3d2e6a377f56002f5f976c4caf236763c9d4c3556257b45147327e419566003b71b0865bb91c7c74e8efe42f3a30505950556257626d63e6eae5eef2ece9ede7eef1ec7a5bbf7a5bbf37733f7a5bbf297b42297b42ad4446ad44469163002f5f972f5f977a5bbf626d63556257ad4446297b429163007e897937733f858b8137733f8868007a5bbf37733f2e716d7e89797a5bbf7e89792e716d626d6337733f5562577e8979626d632e716d7a5bbf91630055625755625737733f37733f556257556257626d6355625737733f7a5bbf2e716d297b42297b42ad4446556257556257"),
+    ("light-mint", false, "f0fdfa2f3d3b007d6bf0fdfa007d6b007d6b36403fbe4e4f006f3f7e5b003a76a7952dc8006c67cccccc6a7473a93b3f008349926c00266393aa45c300807ae0f2f12f3d3b424f4d5555556b6b6be3f0edebf8f5e6f3f0ebf7f4007d6b007d6b007d6b007d6b008048008048b94a4cb94a4c8f69003a76a73a76a7007d6b6b6b6b555555b94a4c0080488f69003773a4007d6b8a8a8a007d6b8f6900007d6b007c760080488a8a8a007d6b8a8a8a3773a46b6b6b007d6b5555558a8a8a5555558f69003773a40080486f6f6f6f6f6fb94a4c007d6b007c765555556b6b6b5555553773a4007c76007d6bb94a4c008048b94a4c555555555555"),
+    ("light-monochrome", false, "fafafa1a1a1a2269dbfafafa2269db2269db2d2d2d954a4a3f6b48765e2b44638c79547b186b6fc7c7c75c5c5cad595537804b906c0d2269db965e99007f84e5e5e51a1a1a5454545c5c5c6e6e6eedededf5f5f5f0f0f0f4f4f42269db2269db2269db2269db3f6b483f6b48964b4b964b4b765e2b186b6f186b6f2269db6e6e6e5c5c5c964b4b3f6b48765e2b8989892269db8888884040408a6a005252524040405252528989891a1a1a8989892269db6e6e6e5c5c5c5252528989896e6e6e2d2d2d1a1a1a4040405252525252524040402d2d2d4040405c5c5c6e6e6e5c5c5c6e6e6e5c5c5c5252524040403f6b48964b4b5c5c5c525252"),
+    ("light-ocean", false, "faf7f337474f156fbafaf7f3156fba06797b263238ae30292e7d5b7e560000609b844593156776d7ccc8786b59b94d45006c4a936700156fba9a56a20e7c7ee0f2f137474f5660655c6c7a776b5aedeae7f4f2eeefede9f4f1ee156fba156fba06797b156fba487567487567b74943b74943a35840156776156776156fba786b595a6c7db74943487567a3584029768506797b8c827e4875678868000072b106797b4875675a6c7d2976858c827e156fba786b59156fba5a6c7d8c827e2b787300796b0072b1007a6e455a64546e7ac936000071b50078855a6c7d786b59626e7500788500717e006a7800636e487567b749435a6c7d5a6c7d"),
+    ("light-one", false, "fafafa383a420071a1fafafa0071a10071a1383a42c2362c0a66128258001c4ec592019000679468696f666974bc003b2679289868012d62daa626a4007b93fafafa383a425d5f6466697468696fedededf5f5f5f0f0f0f4f4f40071a10071a10071a10071a1267928267928c2362cc2362c8f61001c4ec51c4ec50071a168696f666974c2362c2679288f61002d62da0071a186878d2679288f6100a626a40071a12679286669748f61006669742d62da68696f26792866697466697468696f2d62daa626a48f6100383a42383a422679288f6100c2362c66697468696f6767672d62da0071a1a626a48b008b267928c2362c666974666974"),
+    ("light-opal", false, "fbfaf93c39427564acfbfaf97564ac52709f3c3942a73b4404735083590043618f914482106a79e7e4e0726c79b85159437c699969005473a29f5a95367b86efeceb3c39425451585d5863726c79eeededf5f5f4f0f0eff5f4f47564ac7564ac52709f7564ac1b7e591b7e59b84b53b84b5395650043618f43618f7564ac726c795d5863b84b531b7e599565008a878352709f8b888752709f8b6a009361719361713c39428a87837564ac8a878352709f726c794079675d58638a8783726c7952709f7564ac9361713c39423c39429565004079673c39425d5863726c795d586340796752709f7564ac9361711b7e59b84b535d58635d5863"),
+    ("light-orchard", false, "f7f2e83f3326a64c6ef7f2e8a64c6e7a5ba63f3326a5342c3467007c5500385c91953c5f136662e2d5c27a6b59b84a3b447a18926500486ea6a94f711f7a73f2e8d93f332663594c6c5f4f746556eae5dcf1ede3ece8def1ece3a64c6ea64c6e7a5ba6a64c6e417714417714af3e35af3e35965d00385c91385c91a64c6e7565546d5f4caf3e35417714965d009185737a5ba68f8678417714856600a64c6e4177147a5ba6918573a64c6e9185737a5ba67565544177146d5f4c918573756554a64c6e7a5ba6965d006d5f4c6d5f4c4177147a5ba66d5f4c6d5f4c7565546d5f4c7a5ba6a64c6e417714965d00417714af3e356d5f4c6d5f4c"),
+    ("light-paper", false, "f6f0e44d4d4c925d23f6f0e4925d23905e29000000b20014485a0072570025538e77479400656cbfbfbf6c6c6ac82829576c008768003765a28959a812787fffffff4444434948444d4d4c686966e9e3d8f0ebdfebe6daf0eadf925d23925d23905e29925d23576c00576c00c82829c8282983650025538e25538e905e296869664d4d4cc82829576c008365003765a2905e29868686905e29836500905e293c6aa75b7100868686905e298686863c6aa7686966905e294d4d4c8686864d4d4c8365003c6aa75b7100686966686966c82829905e2906747b4d4d4c6869666869663765a206747b905e29c82829576c00c828294d4d4c4d4d4c"),
+    ("light-poimandres", false, "e4f0fb2f4254007578e4f0fb0075782f4254303340a62941006551705600245b9597336b006366a6accd545979b743530079668566003a6ea3aa487e007779ffffff2f42544557654c5c6a575a6dd8e3eedfebf5dae6f0dfeaf50075780075782f42540075780075620075629a366d9a366d6e68358c462b8c462b007375545979425d759a366d0075626e6835767c9d2f4254767c9d2373650073750073750073752f4254787e9d007562767c9d2373650073750075625459792f4254545979007562237365a544792373652f42540073750073750073752f4254545979425d75007562007375a544799a366d0075629a366d5459792f4254"),
+    ("light-prism", false, "ffffff1f29377c4dffffffff7c4dff256cdf374151dc26260073339056001653daac00bf006b86d1d5db6b7280c3071e00873a9e6b00256cdfc128d7007f9de5e7eb1f29374249544a4f576b7280f2f2f2fafafaf5f5f5f9f9f97c4dff7c4dff256cdf7c4dff008239008239d72a30d72a30ba51001653da1653da7c4dff6b72804a4f57d72a30008239ba510087898d256cdf8b8d8f256cdf8e6b007c4dff7c4dff4a4f578d8f954f46e58d8f95256cdf6b7280007b914a4f578d8f956b7280256cdf4f46e5ba51004a4f574a4f57008239007b917c4dff4a4f576b72806b7280256cdf007b917c4dff4f46e5008239d72a304a4f574a4f57"),
+    ("light-retro", false, "f4f1e82b2b2b876100f4f1e88761008761002b2b2bcc33332c65317251002355b9923282006469d8d4c8686868ba061d0079348563002e6bc2ab3a9800787dfbf9f32b2b2b5352515a5a5a686868e7e4dceeece3e9e7deeeebe38761008761008761008761002d66322d6632c52b2dc52b2da551002355b92355b98761006868685a5a5ac52b2d2d6632a5510085630087610089857a2d66328761008563000079342d66325a5a5a85630089857a3366cc6868682d663268686889857a427342905d2aa551003366332b2b2b2b2b2b99333363639633333368686868686869695a905d2a856300a551009933002d6632c52b2d686868686868"),
+    ("light-sand", false, "fffaf03e2723a05941fffaf0a059418169613e2723be1e211e6f247c5c000b5fb9922492006b75d7ccc886675dda2c2b22832a8e6e000074ccba3bb4007e8cfbf7f03e272352403b57433c7f6a63f2ede4f9f5ebf4f0e6f9f4eba05941a05941816961a059412e7d322e7d32c62828c628289863000b5fb90b5fb981696186675d5d4037c628282e7d329863001565c0816961948a8681696198630081696186675d5d4037948a86816961948a861565c086675d8169615d4037948a865d40379863001565c02e7d3286675d86675dc62828816961007a855d403786675d86675d1565c000747f816961c628282e7d32c628285d40375d4037"),
+    ("light-savanna", false, "f8f1e63d3226955d00f8f1e6955d007d67213d3226aa433a506b1b765700385e8e8b456f31636ed9c9ad7d6a56cb3234337c048869003e6eaca54f84247785fff7ec3d322662584b6b5d4d766758ebe4daf2ece1ede7dcf2ebe1955d00955d007d6721955d00526d1d526d1daa433aaa433a7d6721385e8e385e8e955d007966526e5c47aa433a526d1d7d67218e7f657d67218f8572526d1d846500955d00526d1d396b768e7f65955d008e7f65396b76796652526d1d6e5c478e7f65796652396b76955d00955d006e5c476e5c47526d1d396b766e5c476e5c477966527966527d6721955d00396b76526d1d526d1daa433a6e5c476e5c47"),
+    ("light-solarized", false, "fdf6e345596100776ffdf6e300776f00756e073642d52a296777008d6a000074b8cb2d7b007d75eee8d5002b36bb3e00586e755e737b6272746367b9637272fdf6e33b4f565a6565576c745e6b6bf0e9d7f7f1def2ecd9f7f0de00776f00776f00756e00776f606f00606f00cd1f21cd1f218463000074b80074b800756e5e6b6b576c74cd1f21606f00846300006dad00756e7a8787606f008463005d60b200756e606f007a87878463007a8787006dad5e6b6b606f00566c737a87875e6b6b006dad606f0000756e606f00576c7400756e846300006dad566c735e6b6b566c73006dad00756e5d60b2c32374606f00cd1f21566c73566c73"),
+    ("light-soleil", false, "fbf7ef3a352fae522dfbf7efae522d216f903a352faf33375a69367f58001d6c8d93447405696ad7cfc1716c65cb3d372d7a4e9568002c74b2ad4f880b7d7effffff3a352f5a554f5f5a54716c65eeeae3f5f2eaf0ede5f5f1eaae522dae522d216f90ae522d2d7a4e2d7a4eb83c3eb83c3e9d5e001d6c8d1d6c8dae522d716c655f5a54b83c3e2d7a4e9d5e008b8477216f908a847a216f908968005e6d3a8b4b2c3a352f8b8477ae522d8b8477216f90716c658f65005f5a548b8477716c65ae522d216f908f65003a352f3a352f9d5e005e6d3a3a352f5f5a54716c65716c655e6d3a216f90ae522d8f65002d7a4eb83c3e5f5a545f5a54"),
+    ("light-sunset", false, "fffcf54a3830956615fffcf59566159566154a3830a94236577e417f5b0045609b8b4a85096b70c9b8a8745f53c846363972219869185170baa44f9e0b7f84fff4e64a383066574f7360557f6c60f2efe9f9f7f0f4f2ebf9f6f0956615956615956615956615537a3d537a3dae5546ae554695661545609b45609b956615826b5c745f53ae5546537a3d956615ba4d2e9566159787788e68468c6b0083629d9566158e6846745f53ba4d2e745f53806497826b5ca25e41745f53745f53806d4f986500b45330956615745f53745f53b74f428e6846806497745f53826b5c826b5ca25e419566158064977a5d8e8f6745a35c4d745f53745f53"),
+    ("light-synthwave", false, "fef6ff3b2a55bd3293fef6ffbd3293bd32933b2a55c10052006d427f57003f4addbc00c7006782d4c2e06a5a7cdf005400814f8c6c004365e7c23696007a99fff0fa3b2a55615375665e70736a7cf1e9f2f8f1f9f3ecf4f8f0f9bd3293bd3293bd3293bd3293007d4c007d4cd7005dd7005d756f003f4add3f4addbd32937568806a5a7cd7005d007d4c756f009449c8bd329392819d007d4c8868009641d89641d89449c86a5a7cbd329392819d007694756880007d4c6a5a7cbd3293805f9bbd32939641d8007d4c9449c86b5a7ad7005d0076947d5ba66a5a7c7568806a5a7c77668a9449c89641d88c1eff007d4cd7005d6a5a7c6a5a7c"),
+    ("light-tokyo-night", false, "e1e2e7234aa7006b56e1e2e7006b564094a363656aab0040415c216c4e1f004fab6f1ec000587643518d595f8ac60034466d00845a00005ccd8034da006a8e284fac1539952f4b89505567515466d5d5dadcdde1d7d8dcdcdce1006b56006b56378c9b006b5649652a49652aad2b2fad2b2f755628004fab004fab0069564c527843518dad2b2f49652a755628797a7e2e849371779149652a7556286b38ae0059be284fac797a7e0059be797a7e006956006385914a0043518d797a7e545a810059bf7341b7914a0000657e4a599549652a0066762f57b64c52784c52784c52780059be0063856b38ae7a2fcd49652ab800454c527843518d"),
+    ("light-wetland", false, "f1f5f32c3a3433699cf1f5f333699ccbb7922c3a34ad3f351f6a36745a0034618e874a74136768d7e1dc5b6f67cd34362f7c4e8b69003a71ada05489157b7bf8fbf92c3a3447534e4659515b6f67e5e8e6ecf0eee7ebe9ecefee33699c33699c97846133699c2a784a2a784aaf4137af41378666001367681367683b69965b6f67465951af41372a784a8666007d8682978461838b872a784a8666003b69962a784a3b69967d86828465407d86823b69965b6f672a784a4659517d86825b6f678465403b69968666004659514659512a784a3b69964659514659515b6f675b6f677b68463b69962a784a8666002a784aaf4137465951465951"),
+    ("light-zenith", false, "ffffff2f343b2a6fbeffffff2a6fbe007b962f343bb9323421834f805e001d64b28c3f91006d80b8c0cc6b7280d53c3c007042956f003576c6a854af00809bf6f7fb2f343b4c4f544b55636b7280f2f2f2fafafaf5f5f5f9f9f92a6fbe2a6fbe007b962a6fbe00814d00814dc23b3bc23b3ba46100006d80006d802a6fbe6b72804b5563c23b3b00814da46100848c97007b96898d932a6fbe8d6c00007b96007b962f343b848c972f343b848c972a6fbe6b72802a6fbe4b5563848c976b72802f343b2a6fbe007b962f343b2f343ba4610000814d2f343b4b55636b72806b72804b5563007b962a6fbe1b4f8f00814dc23b3b4b55634b5563"),
+    ("limestone", false, "f5f1e8302c248c5f1af5f1e88c5f1aa07840302c2491442c445e367256103b5d817e4a68296363d4cec06d6d5eb44b395e6e4f896700416f9e99577e307777fcfaf5302c2446423a50483869695ae8e4dcefece3eae7deefebe38c5f1a8c5f1aa078408c5f1a5e6e4f5e6e4fa1523aa1523a8860303b5d813b5d8188612869695a504838a1523a5e6e4f886030907050a078408983765e6e4f8861288961318861285e6e4f50483888603089837682634369695a5e6e4f5048388983765e6e4f8263438860305e6e4f302c24302c24a1523a88612850483850483869695a6f68528263438861288860307040205e6e4fa1523a504838504838"),
+    ("mahogany", true, "181210ece4d8d9ad4c181210d9ad4cd9ad4c3a302aea617a7eba71d9ad4c6da9e7d283bb54c2beb8b0a6989289ff8795a0da8df8d3768cc3fceca2d677e3deece4d8ece4d8bfb7aeb8b0a6989289110b0a201917261f1d2c2523d9ad4c926800d9ad4cd9ad4c7eba7148813bea617acc4662f795596da9e73772acd9ad4c989289b8b0a6ea617a7eba71f795597d716ad9ad4c786f69d9ad4cf79559e28e80f4b67aece4d87d716ad9ad4c7d716ae28e80989289d9ad4cb8b0a6786f69989289d9ad4cea617a7eba71b8b0a6b8b0a6d9a767f79559e28e80b8b0a6989289989289a7a199e28e80d9ad4cf795597eba71ea617ab8b0a6b8b0a6"),
+    ("marble", false, "f9f7f52a282638699ef9f7f538699e5a68782a28268b404948653f7559143859847f486e2d666ac4c0bc5e5a54bc4852517a488e6a074672aa9f5989357a7effffff2a28265452505e5a54706c65eceae9f3f2f0eeedebf3f1f038699e38699e5a687838699e48653f48653f8b40498b404983674000798b00798b5a6878706c655e5a548b404948653f8367408784805a687889868248653f8868006a5d7a5a687848653f8784808367408784802c3e505e5a5448653f5e5a548784804a67416a5d7a2c3e504a67412a2826706c658b40492c3e505a68785e5a54706c65706c655a68786a5d7a8367408b404948653f8b40495e5a545e5a54"),
+    ("obsidian", true, "0c0b0ae8e8ec9d7aff0c0b0a9d7aff9d7aff4a4642ff557052e8a0ffc94268a5ff9d7aff43dbeab8b4af8f8a80fe8e9893f7c3ffe29495c0ffb599ff87f2fef5f5f7e8e8ecaaa9aca5a0998f8a800202021614131c1a1922201f9d7aff7c56d89d7aff9d7aff52e8a0008148ff5570d5294fffc94268a5ff3b76cc9d7aff8f8a80a5a099ff557052e8a0ffc9426d6b689d7aff6d6b689d7affffc9429d7aff9d7affe8e8ec6f6b68b599ff6f6b685cd9ff7ab8cc9d7aff9e9a956f6b688f8a805cd9ff9d7affffc942b8b4afa5a09952e8a0b599ffe8e8ece8e8ec8f8a809e9a95aeaaa6bfbbb6d0ccc7e8e8ec52e8a0ff55708f8a80e8e8ec"),
+    ("onyx", true, "0f0f14f0ebe4d4a8530f0f14d4a853d4a8534c4c55e66e6f6fb37fd4a8536da9e7d381c24fc5cbb8b3aa918e86ff9a9a89da9bf7cf7389c3ffeaa3da68e4e8faf7f2f0ebe4bdbab7b8b3aa918e8607070b17171d1d1d22232329d4a853986e06d4a853d4a8536fb37f397c4ce66e6fbf4b4ecd7f326da9e73772acd4a853918e86b8b3aae66e6f6fb37fcd7f326b6c77d4a8536c6c76d4a853f0c040d4a853d4a853f0ebe471717fd4a8536b6c77cd7f32df8352d4a853b8b3aac39b44918e86cd7f32d4a853c39b44b8b3aab8b3aadf8352d4a853f0ebe4b8b3aab8b3aab8b3aab8b3aac39b44d4a853cd7f326fb37fe66e6fb8b3aab8b3aa"),
+    ("pearl", false, "f9f9fc28242c9d5570f9f9fc9d5570b0809028242c8b4d4e4967497759294b5a88805070386768a09ca8776f77a35d5e5a795a8a6c375e6e8d9c5c8c467a7adcd8e028242c58555c605860736b73ececeff4f4f6efeff1f4f3f69d55709d5570b080909d55705675565675569c5c5c9c5c5c8768394b5a884b5a888e6070736b736058609c5c5c5675568768397080a0a778888b878e5675568a69008162918e60706272626058608667486058605e6e8d736b735675566058606058605675568050705d6c9c467575404040404040a05070507090504070605860736b73706c775e6e8d816291985888aa4b8b5675569c5c5c605860605860"),
+    ("porcelain", false, "f8f9fc1a2030375b93f8f9fc375b935070a01a2030af30324766477a5a173d5c8b864a8120686f909cb0606870be4b47527a538c6d17546f92995c93367b82d0d4e01a2030525865535c6d666e7debeceff3f4f6eeeff1f3f3f6375b93375b935070a0375b93507050507050af3032af30327a5a170078910078913d5c8b666e7d525c6faf30325070507a5a178488935070a086878d88690e89690087690c7a5a171a20308488934050808488933d5c8b88690e3d5c8b546f925070a0525c6f3d5c8b40508088690e546f926068707a5a174050801a2030546f926a6d78525c6f546f923d5c8b4050801a2030507050af3032525c6f1a2030"),
+    ("quartz", false, "fbf7f93a2830a2556dfbf7f9a2556dc070883a28309d404a4167417c58213e608b8b457d2e676aa898b07e6c73b55155507a508e6a3452729b9b5a8e40797ce8dce03a28306052586d575d75697beeeaecf5f2f4f0edeef5f1f3a2556da2556dc07088a2556d5c735c5c735c9d404a9d404a8b653f3e608b3e608ba2556d77687e7e4d5d9d404a5c735c8b653f8070a0c0708894898d5c735c886800756594a2556d5474659e6b7b8b653f94898d75659477687e5c735c7e4d5d94898d547465a2556d7565945c735c3a28303a2830ae4f58905e6e3a28307e4d5d77687e77687e756594a2556d905e6e8b45605c735c9d404a7e4d5d7e4d5d"),
+    ("sandstone", false, "f5ede3302820a44e2ef5ede3a44e2eb860403028209a372b485f397b50003e5b7a7d476b276165a89888746454af4a3c606f4e8d621c506d8c90587e3a7376d8cbb83028204c453c544840736455e8e0d7efe8deeae3d9efe7dea44e2ea44e2eb86040a44e2e485f39485f399030209030209359005460b35460b3a44e2e746454544840903020485f399359009f522ab860408a7e6d485f39935900a05030a44e2e485f397868589359008a7e6d9f522a746454485f397464548a7e6d566e479f522aa44e2e5d6c4b302820302820a050308260405448407464545448407364559f522aa44e2ea05030903020485f39903020746454746454"),
+    ("titanium", true, "151820e8ecf400b4ff15182000b4ff00b4ff3b424dff596300ff88f0c04000b4ffd06fed13d1cdc3c9d38d94a3ff7b866bffb0fddb726ec9ffe69dfc75efeaf7f9fce8ecf4adb1b99ca3b08d94a310131a1c1f2722252e282c3400b4ff007aba00b4ff00b4ff25e17b008737ff5963d52e42ffb34799aaff626fbf00b4ff8d94a39ca3b0ff596300ff88ffb34771778100b4ff70778200ff88f0c040dcbe7300ff889ca3b071778100b4ff71778100b4ff349dd000b4ff9ca3b07177818d94a300ff8800b4ffffb34700b4ff9ca3b0dcbe7300b4ffe8ecf49ca3b08d94a3959cab349dd09ca3b000b4ffdcbe7300ff88ff59639ca3b09ca3b0"),
+]

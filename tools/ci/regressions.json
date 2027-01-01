@@ -1,0 +1,48 @@
+{
+  "desk/cli.test.mjs": [
+    "a broken source says why and leaves the other pages alone",
+    "a chat works in this checkout, new or gone on with",
+    "a search leaves its answer, or why there is none, for the window",
+    "an answer that is not understood is an error, not an empty list",
+    "company reads run one at a time, and expired approvals are only counted",
+    "each page shows what its source said",
+    "nothing company-wide is asked for until this computer is logged in",
+    "only --save touches the window's file",
+    "the headless daemon refreshes the board without a manual read"
+  ],
+  "look/look.test.mjs": [
+    "browses a database and records, and asks them things",
+    "commits with the agent's message, opens the difftool and fetches on its own",
+    "draws a code that a camera reads",
+    "outlines and updates records and cells, and plots a result",
+    "walks folders, reads a file, finds words and goes back up"
+  ],
+  "term/browser.mac.test.mjs": [
+    "browser panes with the real view",
+    "profiles keep their cookies apart"
+  ],
+  "term/ctl.test.mjs": [
+    "Blood omp home accepts a real command row and Escape preserves the draft",
+    "Tab shows shell matches and accepts one without running the command",
+    "a Tern plugin asks for files and programs, hears clicks in its lens and draws a block",
+    "a command the agent proposes waits on the line until Enter",
+    "a pane floats in a window of its own, turns corners, hides and docks",
+    "a plugin written in Luau adds commands and lenses",
+    "after the keepers are killed the panes show their old lines",
+    "an agent's name opens its native chat, and a chat link reopens it",
+    "another machine over ssh: add, doctor, sessions, a pane, files",
+    "completion ranking learns Enter insertions in one folder and never executes them",
+    "direct ask prints one literal answer without a running terminal",
+    "direct commands resolve pane handles and only an exact daemon stop exits",
+    "each command in view is a block with its end and its time",
+    "pictures, PDFs, videos and sound are shown in a pane",
+    "settings catalog, plugin lifecycle, capabilities and registration",
+    "shot and film capture real headless frames, layouts and named stills",
+    "tmux -CC shows its windows as tabs and its panes as panes",
+    "trusted scenario files drive an isolated serve endpoint and stop at the first error",
+    "whoami carries the launch identity and window through a pane move"
+  ],
+  "term/film-edit.test.mjs": [
+    "film replays only Keep output, moves the camera and mixes delayed audio across cuts"
+  ]
+}

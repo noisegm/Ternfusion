@@ -1,0 +1,432 @@
+/// The themes one chooses from, and which of them shows, as Tern has it: each
+/// appearance keeps a theme of its own, and what the window wears is that of
+/// the appearance it is in. `theme` says System, Light or Dark; `theme_dark`
+/// and `theme_light` say which themes. An empty one follows omp.
+namespace bterm
+
+/// One look: a theme in one appearance.
+priv struct BtThemeLook {
+    /// What its file is called, or omp's name for a built-in one.
+    name: str,
+    /// What a theme's two looks share, and what the settings keep.
+    id: str,
+    title: str,
+    dark: bool,
+    /// The colours as a theme file says them.
+    sheet: str,
+    /// Which folder it is from, in the order that they count.
+    folder: u64 = 0u64,
+}
+
+@derive(Copy, Eq)
+priv enum BtAppearance { System, Light, Dark }
+
+priv fn bt_appearance(theme: str) -> Option<BtAppearance> {
+    let word = std.text.lower(theme.trim())
+    if word == "system" { return .Some(.System) }
+    if word == "light" { return .Some(.Light) }
+    if word == "dark" { return .Some(.Dark) }
+    .None
+}
+
+/// What Settings marks. The names that follow omp say an appearance too.
+priv fn bt_appearance_shown(theme: str, dark: bool) -> str {
+    let word = std.text.lower(theme.trim())
+    if word == "system" || word == "omp-auto" { return "System" }
+    if dark { "Dark" } else { "Light" }
+}
+
+/// Whether the appearance `cfg` asks for is the dark one.
+priv fn bt_wants_dark(cfg: BtConfig) -> bool {
+    match bt_appearance(cfg.theme) { .Some(.Light) => false, .Some(.System) => !cfg.system_light, _ => true }
+}
+
+priv fn bt_look_id(name: str) -> str {
+    let low = std.text.lower(name)
+    if low == "dark" || low == "light" { return "classic" }
+    if low == "light-aurora-day" { return "aurora" }
+    if low.starts_with("dark-") && low.len() > 5u64 { return name[5u64..name.len()].clone() }
+    if low.starts_with("light-") && low.len() > 6u64 { return name[6u64..name.len()].clone() }
+    name.clone()
+}
+
+/// A file beside Blood's settings is named as its owner likes: "Night Current Dark".
+priv fn bt_look_own_id(name: str) -> str {
+    let id = std.text.lower(name.trim()).replace(" (omp)", "").replace(" ", "-")
+    if id.ends_with("-dark") && id.len() > 5u64 { id = id[0u64..id.len() - 5u64].clone() }
+    else if id.ends_with("-light") && id.len() > 6u64 { id = id[0u64..id.len() - 6u64].clone() }
+    bt_look_id(id)
+}
+
+priv fn bt_look_title(id: str) -> str {
+    if id == "github" { return "GitHub" }
+    if id == "rose-pine" { return "Rosé Pine" }
+    let out: str = ""
+    for word in std.text.split(id.replace("_", "-").replace(" ", "-"), "-") {
+        if word.is_empty() { continue }
+        if !out.is_empty() { out.push(" ") }
+        // A letter of more than one byte stays as it is.
+        if word.byte(0u64) < 128u8 {
+            out.push(std.text.upper(word[0u64..1u64]))
+            out.push(word[1u64..word.len()])
+        } else { out.push(word) }
+    }
+    out
+}
+
+/// The appearance a sheet says it is for.
+priv fn bt_css_scheme(source: str) -> Option<bool> {
+    let said: Option<bool> = .None
+    for raw in std.text.lines(source.replace(";", "\n").replace("{", "\n").replace("}", "\n")) {
+        let line = raw.trim()
+        if !line.starts_with("color-scheme:") { continue }
+        let value = line[13u64..line.len()].trim()
+        if value == "dark" { said = .Some(true) } else if value == "light" { said = .Some(false) }
+    }
+    said
+}
+
+priv fn bt_look_position(looks: [BtThemeLook], name: str) -> Option<u64> {
+    for i in 0u64..looks.len() { if looks[i].name.eq_ignore_ascii_case(name) { return .Some(i) } }
+    .None
+}
+
+/// A sheet laid over the theme it builds on, which may be another of these.
+/// None while that one is not known.
+priv fn bt_look_layer(name: str, sheet: str, looks: [BtThemeLook], own: bool) -> Option<(bool, str)> {
+    let base = bt_css_base(sheet)
+    let said = bt_css_scheme(sheet)
+    if base.is_empty() {
+        let theme: Option<ui.terminal.Theme> = if own { bt_parse_theme(sheet) } else { .None }
+        if theme is .Some(t) { return .Some((said ?? bt_srgb_is_dark(t.bg), sheet.clone())) }
+        let dark = said ?? true
+        return .Some((dark, "@import \"${if dark { "titanium" } else { "light" }}\";\n$sheet"))
+    }
+    if bt_look_position(looks, base.replace(" ", "-")) is .Some(at) {
+        if looks[at].name.eq_ignore_ascii_case(name) { return .None }
+        return .Some((said ?? looks[at].dark, "${looks[at].sheet}\n$sheet"))
+    }
+    let dark = bt_theme_is_dark(base) ?? return .None
+    .Some((said ?? dark, sheet.clone()))
+}
+
+/// Tern's folders are read too, so a theme made there is one here.
+priv fn bt_tern_themes_dirs() -> Vec<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? return []
+    let config = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? std.path.join(home, ".config")
+    [std.path.join(home, "Library/Application Support/Tern/themes"), std.path.join(config, "tern/themes")]
+}
+
+/// omp's own settings folder, for the profile in use.
+priv fn bt_omp_home() -> Option<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? return .None
+    let profile = std.sys.Env.var_non_empty("OMP_PROFILE") ?? ""
+    if !profile.is_empty() && !bt_theme_name_ok(profile) { return .None }
+    .Some(std.path.join(home, if profile.is_empty() { ".omp/agent" } else { ".omp/profiles/$profile/agent" }))
+}
+
+priv fn bt_theme_text(path: str) -> Option<str> needs { std.sys.Fs } {
+    let .Ok(file) = try std.sys.Fs.stat(path) else { return .None }
+    if !(file.kind is .File) || file.len > 1048576u64 { return .None }
+    .Some(std.sys.Fs.read_text(path) ?? return .None)
+}
+
+/// Every look, by title. A theme of one's own takes the place of the built-in
+/// look it shares a name and an appearance with; Tern's folder goes before
+/// Blood's, and Blood's before omp's.
+priv fn bt_looks(config_path: str) -> Vec<BtThemeLook> needs { std.sys.Env, std.sys.Fs } {
+    let folders: Vec<(str, bool)> = []
+    for dir in bt_tern_themes_dirs() { folders.push((dir.clone(), false)) }
+    if !config_path.is_empty() { folders.push((bt_themes_dir(config_path), true)) }
+    if bt_omp_home() is .Some(dir) { folders.push((std.path.join(dir, "themes"), false)) }
+    let looks: Vec<BtThemeLook> = []
+    let waiting: Vec<(str, str, bool, u64)> = []
+    for at in 0u64..folders.len() {
+        let (folder, own) = folders[at].clone()
+        let files: Vec<str> = []
+        for e in std.sys.Fs.list(folder) ?? [] { if !e.name.starts_with(".") { files.push(e.name.clone()) } }
+        files.sort_by { a, b => std.Ord.cmp(a, b) }
+        for ending in [".css", ".json", ""] {
+            for file in files {
+                let known = file.ends_with(".css") || file.ends_with(".json")
+                if if ending.is_empty() { known || !own } else { !file.ends_with(ending) } { continue }
+                let name = file[0u64..file.len() - ending.len()].clone()
+                if name.is_empty() || bt_look_position(looks.view_of(), name) is .Some(_) { continue }
+                // omp skips a file that is called what a theme of its own is.
+                if !own && bt_look_named(name) is .Some(_) { continue }
+                let taken = false
+                for (other, _, _, _) in waiting { if other.eq_ignore_ascii_case(name) { taken = true } }
+                if taken { continue }
+                let text = bt_theme_text(std.path.join(folder, file)) ?? continue
+                if ending == ".json" { text = bt_omp_sheet(text, false) ?? continue }
+                if ending == ".css" || (own && !bt_css_vars(text).is_empty() && ending.is_empty()) { waiting.push((name, text, own, at)); continue }
+                let theme = bt_parse_theme(text) ?? continue
+                let id = if own { bt_look_own_id(name) } else { bt_look_id(name) }
+                looks.push(BtThemeLook { name: name.clone(), id: id.clone(), title: bt_look_title(id), dark: bt_srgb_is_dark(theme.bg), sheet: text, folder: at })
+            }
+        }
+    }
+    // A sheet that builds on another waits for it. One that never comes is left out.
+    let moved = true
+    while moved && !waiting.is_empty() {
+        moved = false
+        let rest: Vec<(str, str, bool, u64)> = []
+        for (name, text, own, at) in waiting {
+            if bt_look_layer(name, text, looks.view_of(), own) is .Some((dark, sheet)) {
+                let id = if own { bt_look_own_id(name) } else { bt_look_id(name) }
+                looks.push(BtThemeLook { name: name.clone(), id: id.clone(), title: bt_look_title(id), dark, sheet: sheet.clone(), folder: at })
+                moved = true
+            } else { rest.push((name.clone(), text.clone(), own, at)) }
+        }
+        waiting = rest
+    }
+    let all: Vec<BtThemeLook> = []
+    for at in 0u64..folders.len() { for look in looks { if look.folder == at { all.push(look.clone()) } } }
+    for (name, dark, _) in BT_LOOKS {
+        let id = bt_look_id(name)
+        all.push(BtThemeLook { name: name.clone(), id: id.clone(), title: bt_look_title(id), dark, sheet: "@import \"$name\";" })
+    }
+    let out: Vec<BtThemeLook> = []
+    for look in all {
+        let seen = false
+        for other in out { if other.dark == look.dark && other.id.eq_ignore_ascii_case(look.id) { seen = true; break } }
+        if !seen { out.push(look.clone()) }
+    }
+    out.sort_by { a, b => std.Ord.cmp("${std.text.lower(a.title)} ${a.id} ${if a.dark { "a" } else { "b" }}", "${std.text.lower(b.title)} ${b.id} ${if b.dark { "a" } else { "b" }}") }
+    out
+}
+
+/// The look for one appearance of the theme `name` names, by its id, its
+/// title, or the name of either of its looks.
+priv fn bt_look_find(looks: [BtThemeLook], name: str, dark: bool) -> Option<u64> {
+    let want = name.trim()
+    if want.is_empty() { return .None }
+    let id = bt_look_id(want)
+    for look in looks {
+        if look.name.eq_ignore_ascii_case(want) || look.title.eq_ignore_ascii_case(want) { id = look.id.clone(); break }
+    }
+    for i in 0u64..looks.len() { if looks[i].dark == dark && looks[i].id.eq_ignore_ascii_case(id) { return .Some(i) } }
+    .None
+}
+
+/// The look a person means: the one so called, else the theme's look for
+/// `dark`, else its other one.
+priv fn bt_look_meant(looks: [BtThemeLook], name: str, dark: bool) -> Option<u64> {
+    let exact = bt_look_position(looks, name.trim())
+    if exact is .Some(_) { return exact }
+    let here = bt_look_find(looks, name, dark)
+    if here is .Some(_) { here } else { bt_look_find(looks, name, !dark) }
+}
+
+/// The look an appearance wears: the one kept for it, else omp's choice, else
+/// omp's default. A theme that settings name outright stands for its own.
+priv fn bt_look_kept(looks: [BtThemeLook], cfg: BtConfig, omp: str, dark: bool) -> u64 {
+    if bt_appearance(cfg.theme) is .None && bt_look_position(looks, cfg.theme.trim()) is .Some(i) && looks[i].dark == dark { return i }
+    let side: str = if dark { "dark" } else { "light" }
+    for name in [if dark { cfg.theme_dark.clone() } else { cfg.theme_light.clone() }, bt_omp_look(omp, side), if dark { "titanium" } else { "light" }] {
+        if bt_look_find(looks, name, dark) is .Some(i) { return i }
+    }
+    for i in 0u64..looks.len() { if looks[i].dark == dark { return i } }
+    0u64
+}
+
+priv fn bt_omp_settings() -> str needs { std.sys.Env, std.sys.Fs } {
+    let dir = bt_omp_home() ?? return ""
+    std.sys.Fs.read_text(std.path.join(dir, "config.yml")) ?? ""
+}
+
+/// The sheet that settings with an appearance come to.
+priv fn bt_appearance_sheet(cfg: BtConfig, config_path: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let looks = bt_looks(config_path)
+    looks[bt_look_kept(looks.view_of(), cfg, bt_omp_settings(), bt_wants_dark(cfg))].sheet.clone()
+}
+
+/// Whether `name` can stand in the settings as `theme`.
+priv fn bt_theme_known(config_path: str, name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    bt_appearance(name) is .Some(_) || bt_theme_index(name) is .Some(_) || bt_has_name(bt_custom_themes(config_path).view_of(), name)
+        || bt_look_meant(bt_looks(config_path).view_of(), name, true) is .Some(_)
+}
+
+/// Gives a window the looks to choose from, and says whether they changed.
+priv fn bt_looks_give(mut m: BtWinModel, looks: Vec<BtThemeLook>, cfg: BtConfig, omp: str) -> bool {
+    let dark = bt_look_kept(looks.view_of(), cfg, omp, true)
+    let light = bt_look_kept(looks.view_of(), cfg, omp, false)
+    let same = m.looks.len() == looks.len() && m.kept_dark == dark && m.kept_light == light
+    if same {
+        for i in 0u64..looks.len() {
+            if looks[i].name != m.looks[i].name || looks[i].sheet != m.looks[i].sheet { same = false; break }
+        }
+    }
+    if same { return false }
+    m.kept_dark = dark
+    m.kept_light = light
+    m.look_themes.clear()
+    m.look_accents.clear()
+    for look in looks { m.look_accents.push(bt_look_accent(look.sheet)) }
+    for look in looks { m.look_themes.push(bt_parse_theme(look.sheet) ?? ui.terminal.Theme.for_kind(if look.dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light })) }
+    m.looks = looks.clone()
+    m.dirty = true
+    true
+}
+
+/// The look an appearance has now, by its place among the looks.
+priv fn bt_kept(m: BtWinModel, dark: bool) -> u64 { if dark { m.kept_dark } else { m.kept_light } }
+
+/// The rows of one appearance.
+priv fn bt_look_entries(m: BtWinModel) -> Vec<BtPaletteEntry> {
+    let out: Vec<BtPaletteEntry> = []
+    for i in 0u64..m.looks.len() {
+        if m.looks[i].dark != m.look_dark { continue }
+        out.push(BtPaletteEntry { title: m.looks[i].title.clone(), category: if m.look_dark { "Dark themes" } else { "Light themes" }, shortcut: "", action: .Unbound, theme_idx: .Some(i) })
+    }
+    out
+}
+
+/// The row of the theme the appearance has, among those listed.
+priv fn bt_look_row(m: BtWinModel) -> u64 {
+    for i in 0u64..m.palette_filtered.len() {
+        let at = m.palette_filtered[i]
+        if at < m.palette_entries.len() && m.palette_entries[at].theme_idx == .Some(bt_kept(m, m.look_dark)) { return i }
+    }
+    0u64
+}
+
+/// Lists the other appearance's themes under the same words.
+priv fn bt_look_side(mut m: BtWinModel, km: BtKeymap, dark: bool) {
+    m.look_dark = dark
+    m.dirty = true
+    let .Palette { query, .. } = m.overlay else { return }
+    let saved = query.clone()
+    m.palette_entries = bt_workspace_entries(m, km)
+    m.palette_filtered = bt_palette_results(m, saved, m.palette_scope)
+    m.overlay = .Palette { query: saved, selected: bt_look_row(m) }
+}
+
+priv fn bt_in_theme_picker(m: BtWinModel) -> bool {
+    m.overlay is .Palette { .. } && m.palette_scope < PALETTE_SCOPES.len() && PALETTE_SCOPES[m.palette_scope] == "Themes"
+}
+
+/// The files changed while the list is open.
+priv fn bt_looks_poll(mut app: BtApp) needs { std.sys.Env, std.sys.Fs } {
+    for wi in 0u64..app.wins.len() {
+        let picking = app.wins[wi].model.overlay is .Palette { .. }
+        if !picking && !(app.wins[wi].model.overlay is .Settings { .. }) { continue }
+        if !bt_looks_give(mut app.wins[wi].model, bt_looks(app.cfg_store.path), app.cfg, bt_omp_settings()) || !picking { continue }
+        let at = match app.wins[wi].model.overlay { .Palette { selected, .. } => selected, _ => 0u64 }
+        let themes = bt_in_theme_picker(app.wins[wi].model)
+        bt_look_side(mut app.wins[wi].model, app.keymap, app.wins[wi].model.look_dark)
+        if !themes {
+            let .Palette { query, .. } = app.wins[wi].model.overlay else { continue }
+            let saved = query.clone()
+            app.wins[wi].model.overlay = .Palette { query: saved, selected: at }
+        }
+    }
+}
+
+/// The selected row shows over the whole window. Whatever closes the picker
+/// brings back what the settings say, which is by then the row if it was kept.
+priv fn bt_look_preview(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.Log } {
+    let sheet: str = ""
+    for win in app.wins.view_of() {
+        if !bt_in_theme_picker(win.model) { continue }
+        let .Palette { selected, .. } = win.model.overlay else { continue }
+        if selected >= win.model.palette_filtered.len() { continue }
+        let at = win.model.palette_filtered[selected]
+        if at >= win.model.palette_entries.len() { continue }
+        let row = win.model.palette_entries[at].theme_idx ?? continue
+        if row < win.model.looks.len() { sheet = win.model.looks[row].sheet.clone() }
+    }
+    if sheet.is_empty() {
+        if !app.extra.previewing { return }
+        app.extra.previewing = false
+        bt_load_theme(mut app.cfg, app.cfg_store.path)
+    } else {
+        if app.cfg.theme_colors == sheet { return }
+        app.extra.previewing = true
+        app.cfg.theme_colors = sheet
+    }
+    bt_apply_config_all(mut app, mux, now_ns, false)
+}
+
+/// A theme that settings name outright becomes the one its appearance keeps,
+/// so that changing the appearance does not lose it.
+priv fn bt_look_adopt(mut app: BtApp, win_id: u64, now_ns: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.Log } {
+    if bt_appearance(app.cfg.theme) is .Some(_) { return }
+    let looks = bt_looks(app.cfg_store.path)
+    let i = bt_look_position(looks.view_of(), app.cfg.theme.trim()) ?? return
+    if looks[i].dark { app.cfg.theme_dark = looks[i].id.clone() } else { app.cfg.theme_light = looks[i].id.clone() }
+    bt_persist_field(mut app, win_id, if looks[i].dark { "theme_dark" } else { "theme_light" }, looks[i].id, true, now_ns)
+}
+
+/// Puts the window in an appearance, with the theme kept for it.
+priv fn bt_set_appearance(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log } {
+    bt_look_adopt(mut app, win_id, now_ns)
+    app.theme_override = .None
+    app.cfg.theme = name.clone()
+    bt_persist_field(mut app, win_id, "theme", name, true, now_ns)
+    bt_load_theme(mut app.cfg, app.cfg_store.path)
+    bt_apply_config_all(mut app, mux, now_ns, false)
+}
+
+/// Keeps a look as its appearance's theme. The window changes if it is in that
+/// appearance.
+priv fn bt_keep_look(mut app: BtApp, win_id: u64, look: BtThemeLook, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log } {
+    let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
+    // While a row previews, the window may be in the other appearance than its settings.
+    bt_load_theme(mut app.cfg, app.cfg_store.path)
+    let (_, _, dark) = bt_resolve_active_theme(app.cfg, app.theme_override)
+    bt_look_adopt(mut app, win_id, now_ns)
+    if look.dark { app.cfg.theme_dark = look.id.clone() } else { app.cfg.theme_light = look.id.clone() }
+    bt_persist_field(mut app, win_id, if look.dark { "theme_dark" } else { "theme_light" }, look.id, true, now_ns)
+    if bt_appearance(app.cfg.theme) is .None || app.theme_override is .Some(_) {
+        bt_set_appearance(mut app, win_id, if dark { "Dark" } else { "Light" }, mux, now_ns)
+    } else {
+        bt_load_theme(mut app.cfg, app.cfg_store.path)
+        bt_apply_config_all(mut app, mux, now_ns, false)
+    }
+    let _ = bt_looks_give(mut app.wins[wi].model, bt_looks(app.cfg_store.path), app.cfg, bt_omp_settings())
+    if look.dark != dark { bt_set_toast(mut app, win_id, "${look.title} is now the ${if look.dark { "dark" } else { "light" }} theme", now_ns) }
+}
+
+/// The switch between the two appearances' themes.
+priv fn bt_look_switch(mut v: ui.View<BtMsg>, pal: ChPalette, dark: bool) {
+    let frame = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(ch_line(pal, 0.16)), clip_children: true })
+    v.row("look_side", ui.Box { style: frame, w: .Fixed { pt: 58.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
+        for (key, side, icon) in [("Dark", true, "moon"), ("Light", false, "sun.max")] {
+            let style = v.style(ui.Style { bg: if side == dark { .Some(ch_line(pal, 0.12)) } else { .None }, hover_bg: .Some(ch_line(pal, 0.08)) })
+            v.row(key, ui.Box { style, w: .Fixed { pt: 28.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(BtMsg.LookSide(side))
+                v.describe(ch_selection(side == dark), "$key themes")
+                ch_symbol(mut v, icon, 14.0, 13.0, if side == dark { ch_ink(pal) } else { ch_muted(pal) }, false)
+            }
+        }
+    }
+}
+
+/// `Nord when dark, GitHub when light.`
+priv fn bt_kept_said(m: BtWinModel) -> str {
+    let (dark, light): (u64, u64) = (bt_kept(m, true), bt_kept(m, false))
+    if dark >= m.looks.len() || light >= m.looks.len() { return "" }
+    "${m.looks[dark].title} when dark, ${m.looks[light].title} when light."
+}
+
+/// The accent a card shows: the sheet's own, or its base's.
+priv fn bt_look_accent(sheet: str) -> ui.terminal.Srgb {
+    let theme = bt_parse_theme(sheet) ?? ui.terminal.Theme.for_kind(ui.terminal.ThemeKind.Dark)
+    bt_themed(ChPalette { bg: theme.bg, fg: theme.fg, is_dark: bt_srgb_is_dark(theme.bg), focused: true }, theme, sheet).accent
+}
+
+/// System, Light or Dark, joined in one control.
+priv fn bt_appearance_row(mut v: ui.View<BtMsg>, pal: ChPalette, current: str) {
+    v.row("theme", ch_row_box("Light, dark, or following the system.")) { mut v =>
+        ch_row_labels(mut v, pal, "Appearance", "Light, dark, or following the system.")
+        let track = v.style(ui.Style { radius: 8.0, bg: .Some(ch_line(pal, 0.08)), clip_children: true })
+        v.row("joined", ui.Box { style: track, w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets.all(2.0) }) { mut v =>
+            for name in ["System", "Light", "Dark"] {
+                let style = ch_segment_style(mut v, pal, if name == current { .Selected } else { .Idle })
+                v.button_box(name, name, .Fixed { pt: 62.0 }, .Fixed { pt: 26.0 }, style, .SetPreference("theme", name.clone(), true))
+                v.describe(ch_selection(name == current), "Appearance · $name")
+            }
+        }
+    }
+}

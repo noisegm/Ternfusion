@@ -1,0 +1,151 @@
+/// The colours of the window and its chats by what they are for. One of omp's
+/// themes gives each of them as Tern has it; for another theme they come from
+/// its background, text and sixteen. A sheet's variables go over either.
+namespace bterm
+
+priv fn bt_blend_one(a: u8, b: u8, part: f32) -> u8 { (a.to_f32() + (b.to_f32() - a.to_f32()) * part + 0.5).to_u8() }
+
+/// Between two colours, `part` of the way to the second.
+priv fn bt_blend(from: ui.terminal.Srgb, to: ui.terminal.Srgb, part: f32) -> ui.terminal.Srgb {
+    ui.terminal.Srgb { r: bt_blend_one(from.r, to.r, part), g: bt_blend_one(from.g, to.g, part), b: bt_blend_one(from.b, to.b, part) }
+}
+
+/// The roles of a theme that says none of them.
+priv fn bt_plain_roles(bg: ui.terminal.Srgb, fg: ui.terminal.Srgb, ansi: [ui.terminal.Srgb; 16]) -> [ui.terminal.Srgb; 83] {
+    let quiet = bt_blend(bg, fg, 0.76)
+    let dim = bt_blend(bg, fg, 0.64)
+    let edge = bt_blend(bg, fg, 0.40)
+    let ink = bt_hex(0u32)
+    let out: [ui.terminal.Srgb; 83] = [quiet; 83]
+    for i in 0u64..16u64 { out[bt_role_at(.Ansi0) + i] = ansi[i] }
+    let said: [(BtRole, ui.terminal.Srgb); 47] = [
+        (.TvBg, bg), (.TvFg, fg), (.TvCur, fg), (.TvCurInk, bg), (.TvSelA, ansi[4]), (.TvSelB, ansi[4]),
+        (.T1, fg), (.T2, bt_blend(bg, fg, 0.80)), (.T4, dim), (.Dim, dim),
+        (.Bg1, bt_blend(bg, ink, 0.05)), (.Bg4, bt_blend(bg, fg, 0.05)), (.Bg5, bt_blend(bg, fg, 0.09)), (.Bg6, bt_blend(bg, fg, 0.11)),
+        (.Accent, ansi[4]), (.AccentFill, bt_blend(ansi[4], ink, 0.30)), (.A1, ansi[4]), (.A2, ansi[5]), (.OmpAccent, ansi[4]),
+        (.Ok, ansi[2]), (.OkFill, bt_blend(ansi[2], ink, 0.30)), (.Bad, ansi[1]), (.BadFill, bt_blend(ansi[1], ink, 0.30)), (.Warn, ansi[3]),
+        (.Live, ansi[4]), (.LiveFill, bt_blend(ansi[4], ink, 0.30)), (.Success, ansi[2]), (.Error, ansi[1]), (.Warning, ansi[3]),
+        (.Border, edge), (.BorderMuted, edge), (.BorderAccent, ansi[4]), (.MdHeading, fg), (.MdCode, fg), (.MdCodeBlock, fg),
+        (.MdLink, ansi[4]), (.MdListBullet, ansi[4]), (.SyntaxComment, dim), (.SyntaxFunction, ansi[4]), (.SyntaxKeyword, ansi[5]),
+        (.SyntaxNumber, ansi[3]), (.SyntaxString, ansi[2]), (.SyntaxType, ansi[6]), (.SyntaxVariable, fg),
+        (.ToolDiffAdded, ansi[2]), (.ToolDiffRemoved, ansi[1]), (.BashMode, ansi[4]),
+    ]
+    for (role, color) in said { out[bt_role_at(role)] = color }
+    out
+}
+
+/// The role that a variable of a theme's sheet sets.
+priv fn bt_role_named(name: str) -> Option<u64> {
+    for i in 0u64..BT_ROLE_NAMES.len() { if BT_ROLE_NAMES[i] == name { return .Some(i) } }
+    .None
+}
+
+/// One of the looks by its name in omp, however its words are joined.
+priv fn bt_look_named(name: str) -> Option<u64> {
+    let want = std.text.lower(name.trim()).replace(" ", "-")
+    if want == "cosmos" { return bt_look_named("dark-cosmos") }
+    for i in 0u64..BT_LOOKS.len() { if BT_LOOKS[i].0 == want { return .Some(i) } }
+    .None
+}
+
+priv fn bt_look_colors(at: u64) -> [ui.terminal.Srgb; 83] {
+    let hex = BT_LOOKS[at].2
+    let out: [ui.terminal.Srgb; 83] = [bt_hex(0u32); 83]
+    for i in 0u64..83u64 { out[i] = bt_parse_hex_color(hex[i * 6u64..i * 6u64 + 6u64]) ?? out[i] }
+    out
+}
+
+/// The look whose terminal colours these are: no two have the same.
+priv fn bt_look_of(t: ui.terminal.Theme) -> Option<u64> {
+    let head = std.enc.hex_str([t.bg.r, t.bg.g, t.bg.b, t.fg.r, t.fg.g, t.fg.b, t.cursor.r, t.cursor.g, t.cursor.b])
+    let tail: Vec<u8> = []
+    for c in t.ansi { tail.push(c.r); tail.push(c.g); tail.push(c.b) }
+    let table = std.enc.hex_str(tail.view_of())
+    for i in 0u64..BT_LOOKS.len() { if BT_LOOKS[i].2.starts_with(head) && BT_LOOKS[i].2[36u64..132u64] == table { return .Some(i) } }
+    .None
+}
+
+/// The terminal's part of a look. Tern lays the selection thinly over the text.
+priv const BT_LOOK_SELECTION: f32 = 0.26
+
+priv fn bt_look_theme(name: str) -> Option<ui.terminal.Theme> {
+    let at = bt_look_named(name) ?? return .None
+    let all = bt_look_colors(at)
+    let out = ui.terminal.Theme.for_kind(if BT_LOOKS[at].1 { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light })
+    out.bg = all[bt_role_at(.TvBg)]
+    out.fg = all[bt_role_at(.TvFg)]
+    out.cursor = all[bt_role_at(.TvCur)]
+    out.cursor_text = all[bt_role_at(.TvCurInk)]
+    out.selection_bg = all[bt_role_at(.TvSelA)]
+    out.selection_alpha = BT_LOOK_SELECTION
+    out.match_bg = bt_blend(out.bg, all[bt_role_at(.Warn)], 0.35)
+    out.active_match_bg = bt_blend(out.bg, all[bt_role_at(.Warn)], 0.65)
+    out.link_color = all[bt_role_at(.MdLink)]
+    for i in 0u64..16u64 { out.ansi[i] = all[bt_role_at(.Ansi0) + i] }
+    .Some(out)
+}
+
+/// The palette in the colours of `theme` and of the sheets over it.
+priv fn bt_themed(given: ChPalette, theme: ui.terminal.Theme, sheets: str) -> ChPalette {
+    let pal = given
+    let vars: Vec<(str, str)> = bt_css_vars(sheets)
+    let ansi = theme.ansi
+    ansi[4] = bt_css_chrome(vars.view_of(), "--accent", ansi[4])
+    let look: Option<u64> = match bt_look_named(bt_css_base(sheets)) { .Some(i) => .Some(i), .None => bt_look_of(theme) }
+    let roles = if look is .Some(i) { bt_look_colors(i) } else { bt_plain_roles(theme.bg, theme.fg, ansi) }
+    let sheeted = false
+    for (name, value) in vars {
+        let at = bt_role_named(name) ?? continue
+        if bt_css_color(value, vars.view_of(), 0u64) is .Some(c) { roles[at] = c; if name == "--t1" { sheeted = true } }
+    }
+    pal.bg = theme.bg
+    pal.fg = theme.fg
+    roles[bt_role_at(.TvBg)] = theme.bg
+    // What a sheet says of the text alone holds for the text of the chats too.
+    if look is .None && !sheeted { roles[bt_role_at(.T1)] = theme.fg }
+    pal.roles = .Some(roles)
+    pal.themed = look is .Some(_) || sheeted
+    pal.accent = bt_css_chrome(vars.view_of(), "--accent", if pal.themed { roles[bt_role_at(.Accent)] } else { CH_ACCENT })
+    // A theme with an accent of its own marks the pane in use with it too.
+    pal.focus = bt_css_chrome(vars.view_of(), "--accent", if pal.themed { roles[bt_role_at(.Accent)] } else { CH_FOCUS })
+    pal.good = bt_css_chrome(vars.view_of(), "--ok", if pal.themed { roles[bt_role_at(.Ok)] } else { CH_GREEN })
+    pal.warn = bt_css_chrome(vars.view_of(), "--warn", if pal.themed { roles[bt_role_at(.Warn)] } else { CH_AMBER })
+    pal.bad = bt_css_chrome(vars.view_of(), "--bad", if pal.themed { roles[bt_role_at(.Bad)] } else { CH_RED })
+    pal
+}
+
+priv fn bt_role_rgb(pal: ChPalette, role: BtRole) -> ui.terminal.Srgb {
+    if pal.roles is .Some(all) { return all[bt_role_at(role)] }
+    let kind = if pal.is_dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light }
+    bt_plain_roles(pal.bg, pal.fg, ui.terminal.Theme.for_kind(kind).ansi)[bt_role_at(role)]
+}
+
+priv fn ch_role(pal: ChPalette, role: BtRole) -> ui.Color { ui.terminal.srgb_to_ui(bt_role_rgb(pal, role), 1.0) }
+
+/// A surface or an edge: so much of the text's colour over the background, on a
+/// dark theme and on a light one.
+priv fn ch_fill(pal: ChPalette, dark: f32, light: f32) -> ui.Color { ch_tint(pal, .T1, dark, light) }
+
+/// The same with the colour of a role.
+priv fn ch_tint(pal: ChPalette, role: BtRole, dark: f32, light: f32) -> ui.Color {
+    ui.terminal.srgb_to_ui(bt_blend(pal.bg, bt_role_rgb(pal, role), if pal.is_dark { dark } else { light }), 1.0)
+}
+
+/// A shade of the window's own chrome, or on one of omp's themes the shade that
+/// theme has in its place.
+priv fn ch_or(pal: ChPalette, dark: u32, light: u32, themed: ui.Color) -> ui.Color {
+    if pal.themed { themed } else { ch_tone(pal, dark, light) }
+}
+
+/// Keeps the terminal behind the chat covered. Only the top of a dark ground is
+/// lifted a little.
+priv fn bt_omp_backdrop(pal: ChPalette) -> ui.Style {
+    // A page of the sheet's own covers it instead.
+    if pal.look.skin.page.painted { return ui.Style { clip_children: true } }
+    let base = ch_bg(pal, 1.0)
+    if !pal.is_dark { return ui.Style { bg: .Some(base), clip_children: true } }
+    ui.Style {
+        bg: .Some(base), clip_children: true,
+        gradient: .Some(ui.Gradient { from: ch_fill(pal, 0.015, 0.0), to: base, vertical: true, rim_alpha: 0.0 }),
+    }
+}

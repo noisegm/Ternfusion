@@ -1,0 +1,50 @@
+/// Settings coverage: every known key has a page, a kind and a default.
+namespace bterm
+
+priv struct BtSettingInfo { key: str, page: str, kind: str, initial: str }
+
+priv fn bt_setting_catalog() -> Vec<BtSettingInfo> {
+    let items: Vec<BtSettingInfo> = []
+    for line in std.text.lines(cfg_render_toml(cfg_default())) {
+        let split = std.text.find(line, " = ") ?? continue
+        let key = line[0u64..split].trim().clone()
+        let value = line[split + 3u64..line.len()].trim().clone()
+        let kind = if value == "true" || value == "false" { "bool" } else if value.starts_with("\"") { "text" } else if value.starts_with("[") { "list" } else { "number" }
+        items.push(BtSettingInfo { key: key.clone(), page: bt_setting_page(key), kind: kind.clone(), initial: value.clone() })
+    }
+    items
+}
+
+priv fn bt_setting_known(key: str) -> bool {
+    for item in bt_setting_catalog() { if item.key == key { return true } }
+    false
+}
+
+/// Group serialized keys by their settings sheet. Some options still require
+/// editing the config file. Keep new uncategorized keys under Advanced.
+priv fn bt_setting_page(key: str) -> str {
+    match key {
+        "start_folder" | "shell" | "new_tabs_in_home" | "copy_on_select" | "link_click" | "web_links" => "General",
+        "update_check" | "focus_follows_mouse" | "new_pane_program" | "block_placement" | "tab_edge" => "General",
+        "bring_waiting" | "chat_style" | "fold_work" | "fold_finished_work" | "fold_thinking" | "thought_lines" | "agent_model" | "agent_engine" | "agent_opens" => "Agents",
+        "context_line" | "live_gain" | "live_noise" | "live_echo" | "live_input" => "Agents",
+        "live_output" | "keep_composer_open" | "notify_attention" | "notify_finished" | "dock_badge" | "sound_in_front" | "hibernate_idle" => "Agents",
+        "theme" | "theme_dark" | "theme_light" | "font_family" | "font_size" | "line_height" | "cell_width" => "Appearance",
+        "font_features" | "padding_x" | "padding_y" | "background_opacity" | "glass" => "Appearance",
+        "unfocused_split_opacity" | "tabs" | "side_hidden" | "side_auto_hide" | "side_numbers" => "Appearance",
+        "widgets" | "pane_headers" | "widget_bar" | "background_image" | "background_image_opacity" => "Appearance",
+        "background_slideshow" | "interface_layout" | "pane_gap" | "tmux_status" | "agent_activity" => "Appearance",
+        "file_links" | "glimpse" => "Files & Editor",
+        "option_as_alt" | "scrollback_lines" | "keep_lines" | "fold_output" | "shell_integration" => "Terminal",
+        "confirm_large_pastes" | "sanitize_control_codes" | "program_notifications" | "quote_urls" | "scroll_speed" | "smooth_scroll" | "scrollbar" | "command_blocks" => "Terminal",
+        "native_prompt" | "native_completion" | "prompt_style" | "prompt_segments" | "hidden_links" => "Terminal",
+        "cursor_style" | "clipboard_write" | "cursor_blink" => "Terminal",
+        "command_lenses" | "lenses_disabled" => "Command views",
+        "voice_transcribe" | "voice_record" => "Carly",
+        "key_preset" | "secure_keyboard_entry" | "show_hotkey" | "quick_terminal_hotkey" => "Keyboard",
+        "auto_fetch" => "Git",
+        "confirm_close" | "menu_bar" => "Sessions",
+        "bell_visual" | "bell_haptic" => "Advanced",
+        _ => "Advanced",
+    }
+}
