@@ -204,14 +204,20 @@ priv fn bt_nav_hint_width(box: BtOmpLayout) -> f32 {
     if box.width >= 570.0 { box.width * 0.27 } else { 0.0 }
 }
 
+/// The jump buttons show once there is something to jump over.
+priv fn bt_nav_shown(chat: BtOmpChat) -> bool { chat.tail > 0 && !chat.editor.events.is_empty() && chat.box.count == 0 }
+
+/// What the jump buttons take of the row above the draft, with their hint.
+priv fn bt_nav_width(chat: BtOmpChat) -> f32 {
+    bt_nav_buttons().len().to_f32() * (BT_NAV_SIDE + BT_NAV_GAP) - BT_NAV_GAP + bt_nav_hint_width(chat.box)
+}
+
 priv fn bt_nav_at(chat: BtOmpChat, x: f32, y: f32) -> str {
     if chat.box.count > 0 || chat.tail == 0 { return "" }
     if bt_latest_at(chat, x, y) { return "latest" }
     if y < chat.box.top - 34.0 || y >= chat.box.top - 14.0 { return "" }
-    let buttons = bt_nav_buttons()
-    let width = buttons.len().to_f32() * (BT_NAV_SIDE + BT_NAV_GAP) - BT_NAV_GAP
-    let left = chat.box.left + chat.box.width - 12.0 - width - bt_nav_hint_width(chat.box)
-    for button in buttons {
+    let left = chat.box.left + chat.box.width - 12.0 - bt_nav_width(chat)
+    for button in bt_nav_buttons() {
         if x >= left && x < left + BT_NAV_SIDE { return button.action.clone() }
         left += BT_NAV_SIDE + BT_NAV_GAP
     }

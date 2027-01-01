@@ -2010,8 +2010,8 @@ test("the agent is found on the PATH your startup files make", { skip }, async (
   const m = machine(t);
   const bin = path.join(m.root, "from-profile");
   mkdirSync(bin);
-  writeFileSync(path.join(bin, "code-agent"), "#!/bin/sh\necho found-by-profile\nsleep 60\n");
-  chmodSync(path.join(bin, "code-agent"), 0o755);
+  writeFileSync(path.join(bin, "ompulse"), "#!/bin/sh\necho found-by-profile\nsleep 60\n");
+  chmodSync(path.join(bin, "ompulse"), 0o755);
   // An interactive login shell reads this, and a login shell alone does not.
   writeFileSync(path.join(m.root, ".zshrc"), `export PATH="${bin}:$PATH"\n`);
   await m.start();
@@ -2022,8 +2022,8 @@ test("panel programs start through your own shell and its startup files", { skip
   const m = machine(t);
   const bin = path.join(m.root, "from-bash");
   mkdirSync(bin);
-  writeFileSync(path.join(bin, "code-agent"), "#!/bin/sh\necho found-by-bash\nsleep 60\n");
-  chmodSync(path.join(bin, "code-agent"), 0o755);
+  writeFileSync(path.join(bin, "ompulse"), "#!/bin/sh\necho found-by-bash\nsleep 60\n");
+  chmodSync(path.join(bin, "ompulse"), 0o755);
   writeFileSync(path.join(m.root, ".bash_profile"), `export PATH="${bin}:$PATH"\n`);
   m.env.SHELL = "/bin/bash";
   await m.start();
@@ -2041,7 +2041,7 @@ for (const fish of SHELLS.filter((shell) => shell.endsWith("/fish"))) {
       path.join(config, "config.fish"),
       'if status is-interactive; and status is-login\n  set -gx PATH "$HOME/fish tools" $PATH\nend\n',
     );
-    writeFileSync(path.join(bin, "code-agent"), "#!/bin/sh\ngit --version\nsleep 60\n", {
+    writeFileSync(path.join(bin, "ompulse"), "#!/bin/sh\ngit --version\nsleep 60\n", {
       mode: 0o755,
     });
     writeFileSync(path.join(bin, "git"), "#!/bin/sh\necho git-from-fish-login\n", { mode: 0o755 });
@@ -2243,12 +2243,21 @@ test("widgets are lines under the side list", { skip }, async (t) => {
   agent(m);
   mkdirSync(path.join(m.root, ".git"));
   writeFileSync(path.join(m.root, ".git/HEAD"), "ref: refs/heads/plum\n");
+  // omp keeps the subscriptions; it is asked beside the agent.
+  const omp = path.join(m.root, "omp");
+  const resetsAt = Date.now() + 90 * 60_000 + 30_000;
+  const limits = [{ label: "7 days", window: { resetsAt }, amount: { usedFraction: 0.42 } }];
+  const told = JSON.stringify({ generatedAt: Date.now(), reports: [{ provider: "openai-codex", limits }] });
+  writeFileSync(omp, `#!/bin/sh\n[ "$*" = "usage --json --redact" ] && echo '${told}'\n`);
+  chmodSync(omp, 0o755);
+  m.env.OMP_BIN = omp;
   await m.start();
   m.ok("set", "tabs", "side");
   m.ok("set", "widgets", "branch clock usage");
   await run(m, "1.1", `cd '${m.root}'; printf '\\033]7;file://%s\\007' "$PWD"`, "$");
   await until(() => m.ok("side").includes("⎇ plum"), `the branch in ${m.ok("side")}`);
   await until(() => m.ok("side").includes("agent usage"), "the usage");
+  await until(() => m.ok("side").includes("openai-codex 7 days 42% · resets in 1h"), "the usage of omp");
   assert.match(m.ok("side"), /\d\d:\d\d/);
 });
 
@@ -2640,7 +2649,7 @@ test(
   async (t) => {
     const m = machine(t);
     const home = path.join(m.root, "agent");
-    const agent = path.join(m.root, "code-agent");
+    const agent = path.join(m.root, "ompulse");
     writeFileSync(
       agent,
       `#!/usr/bin/env node
@@ -3786,10 +3795,10 @@ test("updates from the owner's checkout, only after a yes, and goes back", { ski
   assert.ok(!existsSync(at("installed")));
   atTerminal(m, ["update", "apply"], "yes");
   assert.equal(readFileSync(at("installed"), "utf8"), "two --install\n");
-  assert.equal(readFileSync(at(".local/bin/code-agent"), "utf8"), "two");
+  assert.equal(readFileSync(at(".local/bin/ompulse"), "utf8"), "two");
   atTerminal(m, ["update", "back"], "yes");
   assert.equal(readFileSync(at("installed"), "utf8"), "two --install\none --install\n");
-  assert.equal(readFileSync(at(".local/bin/code-agent"), "utf8"), "one");
+  assert.equal(readFileSync(at(".local/bin/ompulse"), "utf8"), "one");
   // Asked on its own only when set to, and nothing is fetched by it.
   m.ok("update", "from", at("mine"));
   release("three");
@@ -3806,7 +3815,7 @@ test("updates from the owner's checkout, only after a yes, and goes back", { ski
   git("there", "commit", "-qam", "broken build");
   const rollback = atTerminal(m, ["update", "apply"], "yes");
   assert.match(rollback.stdout, /install failed, previous revision reinstalled/);
-  assert.equal(readFileSync(at(".local/bin/code-agent"), "utf8"), "two");
+  assert.equal(readFileSync(at(".local/bin/ompulse"), "utf8"), "two");
   m.ok("update", "from", "off");
   assert.match(m.ctl("update").stderr, /updates are off/);
 });
@@ -4160,6 +4169,65 @@ test("the rules of a theme paint the bar, the tab in use and the page", drawn, a
   assert.ok(near(at(wide / 4, 2), [red, 0, 255 - red]), `the bar has ${at(wide / 4, 2)}`);
   assert.ok(near(at(84, 12), [0, 255, 0]), `the tab in use has ${at(84, 12)}`);
   assert.ok(near(at(x + 6, y + h - 12), [255, 128, 128]), `the picture has ${at(x + 6, y + h - 12)}`);
+});
+
+test("the work beside a chat is counted above the draft, and a click lists it", drawn, async (t) => {
+  const m = machine(t);
+  await m.start();
+  await shows(m, "1.1", "$");
+  const send = (tag, msg) => `\x1b_tsp;${tag};${JSON.stringify(msg)}\x1b\\`;
+  const work = [
+    { kind: "agent", name: "scout", detail: "Find it", state: "running", ms: 3000 },
+    { kind: "todo", name: "Write it", detail: "", state: "open", ms: 0 },
+  ];
+  const field = { text: "", cursor: 0, bar: "model\tstudio/small", chat: true, busy: false };
+  field.events = [{ kind: "user", id: "u", text: "Hello" }];
+  const dock = { id: "dock", k: "col", c: [{ id: "input", k: "editor", p: field }] };
+  const ops = [["add", "dock", "omp.editor", null, dock], ["focus", "input"]];
+  writeFileSync(
+    path.join(m.root, "chat"),
+    send("o", { id: "omp.editor", mode: "inline", listen: false }) +
+      send("f", { sf: "omp.editor", s: 1, ops }),
+  );
+  const added = ["set", "input", { ...field, work: JSON.stringify(work) }];
+  writeFileSync(path.join(m.root, "more"), send("f", { sf: "omp.editor", s: 2, ops: [added] }));
+  m.ok("type", "1.1", "cat chat; read -r go; cat more; sleep 60", "--enter");
+  const [x, y, w, h] = m.ok("bounds").split(/\s+/).map(Number);
+  // The points of the page, four apart, that have another colour than before.
+  const page = () => {
+    const seen = picture(m);
+    const out = [];
+    for (let at = y + 40; at < y + h - 40; at += 4)
+      for (let to = x + 40; to < x + w - 40; to += 4) out.push([to, at, String(seen.at(to, at))]);
+    return out;
+  };
+  const changed = (was) => page().filter(([, , c], i) => c !== was[i][2]);
+  const settled = async () => {
+    let was;
+    await until(() => {
+      const now = page();
+      const same = was && !now.some(([, , c], i) => c !== was[i][2]);
+      was = now;
+      return same;
+    }, "the page to stand still");
+    return was;
+  };
+  const shell = page();
+  // The shell has nothing where the box of the chat is.
+  await until(() => changed(shell).some(([, at]) => at > y + h - 100), "the chat");
+  const plain = await settled();
+  m.ok("type", "1.1", "", "--enter");
+  await until(() => changed(plain).length > 0, "the count above the draft");
+  await settled();
+  const chip = changed(plain);
+  assert.ok(chip.length < plain.length / 20, `${chip.length} points changed`);
+  const [cx, cy] = chip[chip.length >> 1];
+  const closed = await settled();
+  m.ok("click", String(cx), String(cy));
+  await until(() => changed(closed).length > closed.length / 5, "the list");
+  m.ok("press", "escape");
+  // The pointer still rests on the count, which may keep its colour for that.
+  await until(() => changed(closed).length <= chip.length, "the list to close");
 });
 
 test("each appearance keeps a theme, chosen among Tern's and one's own", { skip }, async (t) => {

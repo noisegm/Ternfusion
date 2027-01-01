@@ -12,6 +12,9 @@ Usage:
   look search [FOLDER]    lines of a folder's files that hold some words
   look processes          what runs on this machine, the busiest first
   look board [FILE]       a Markdown task list as cards; TODO.md of the project
+  look cards inspector    the agents that run: find, filter, stop, ask again, change model
+  look cards waiting|all|parked|agents
+                          panes of Blood Terminal and the agent's jobs, as cards
   look db FILE            an SQLite database
   look syntaxes           open your custom syntax folder
   look preview FILE       a picture, PDF, video or sound (`look FILE` does this too)
@@ -55,6 +58,8 @@ priv struct Here {
     only_in: str = "",
     /// What is being typed narrows the list, and does not find in it.
     narrowing: bool = false,
+    /// What the agent inspector shows.
+    agents: Looked = Looked {},
     /// Opened without a folder, so it goes where the person works.
     follows: bool = false,
     pinned: bool = false,
@@ -81,10 +86,10 @@ priv fn built(place: Place, here: Here) -> Page needs { Disk } fails { Failed } 
         .Choice(_) => fail Failed { why: "nothing to open there" },
         .Card { .. } => Page { place: .Nowhere, title: "", rows: [] },
         .Cards(kind) => {
-            let rows = cards(kind)?
+            let rows = cards(kind, here.agents)?
             // The first head is not a card.
             let at: u64 = if kind == "parked" && rows.len() > 1u64 { 1u64 } else { 0u64 }
-            Page { place: place.clone(), title: if kind == "waiting" { "Waiting for you" } else if kind == "parked" { "Parked panes" } else if kind == "agents" { "Agent jobs" } else { "All panes" }, rows: move rows, at }
+            Page { place: place.clone(), title: if kind == "waiting" { "Waiting for you" } else if kind == "parked" { "Parked panes" } else if kind == "agents" { "Agent jobs" } else if kind == "inspector" { inspector_title(here.agents) } else if kind.starts_with("models ") { "Model of the chat" } else { "All panes" }, rows: move rows, at }
         },
         .Folder(dir) => Page { place: place.clone(), title: "$dir${if here.pinned { "  · pinned" } else { "" }}${if !here.only.is_empty() && here.only_in == dir { "  · only “${here.only}”" } else { "" }}${sorted_as(here.sort, here.back)}", rows: narrowed(tree_rows(dir, here, "")?, here, dir) },
         .File(path) => if path.ends_with(".jsonl") || path.ends_with(".ndjson") {
@@ -398,6 +403,19 @@ priv fn run(mut s: State, mut here: Here, mut kernels: Vec<Kernel>, mut searches
             if s.asking == .Find {
                 // In a folder the list is narrowed as the letters come; in a text the next place is found.
                 let at = s.pages[s.pages.len() - 1].place.clone()
+                if here.narrowing && at is .Cards(_) {
+                    match k {
+                        .Enter => { s.asking = .Nothing; here.narrowing = false },
+                        .Back => { s.asking = .Nothing; s.words = ""; here.narrowing = false },
+                        .Rub => if !s.words.is_empty() { s.words = s.words[0..std.text.prev_grapheme(s.words, s.words.len())].clone() },
+                        .Char(c) => s.words.push(c),
+                        .Up => s.move_by(-1),
+                        .Down => s.move_by(1),
+                        _ => {},
+                    }
+                    if here.agents.words != s.words { here.agents.words = s.words.clone(); again(mut s, here) }
+                    continue
+                }
                 if here.narrowing && at is .Folder(dir) {
                     match k {
                         .Enter => { s.asking = .Nothing; here.narrowing = false },

@@ -8,6 +8,7 @@ priv struct BtOmp {
     intro_ms: u64 = BT_INTRO_END_MS, sky_ms: u64 = 0, animate_sky: bool = false, dot_matrix: bool = false,
     voice: BtLiveCard = BtLiveCard {},
     context_detail: BtOmpContext = BtOmpContext {}, context_open: bool = false,
+    work: Vec<BtOmpSide> = [], work_open: bool = false,
     row_starts: Vec<u64> = [], selection_from: u64 = 0, selection_to: u64 = 0, selection_text: str = "",
     pace: u64 = 80, root: str = "", events: Vec<BtOmpEvent> = [],
     focused: bool = false, caret_on: bool = true,
@@ -925,6 +926,7 @@ priv fn bt_draw_omp(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, box: BtO
         }
         v.stack("overlay", ui.Box { w: .Fill, h: .Fill, style: scene }) { mut v =>
             bt_context_overlay(mut v, pal, home, box, w, h)
+            bt_beside_overlay(mut v, pal, home, box, bt_beside_home_box(home, box), w, h)
         }
         if box.count > 0 {
             v.col("choices", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: box.left + 18.0, top: box.top + 42.0 + std.f32.max(0.0, box.rise - 40.0), right: 0.0, bottom: 0.0 } }) { mut v =>

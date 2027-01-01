@@ -21,14 +21,16 @@ priv fn bterm_says(words: [str]) -> str needs { Disk } fails { Failed } {
     said_by("/", bterm, all.view_of(), 0)?
 }
 
-pub fn cards(kind: str) -> Vec<Row> needs { Disk } fails { Failed } {
+/// `seen` is what the inspector is to show.
+pub fn cards(kind: str, seen: Looked) -> Vec<Row> needs { Disk } fails { Failed } {
     let out: Vec<Row> = []
     if kind == "agents" {
-        let agent = std.sys.Env.var("CODE_AGENT_BIN") ?? "code-agent"
+        let agent = std.sys.Env.var("CODE_AGENT_BIN") ?? "ompulse"
         for line in std.text.split(said_by("/", agent, ["ps", "--all", "--plain"], 0)?, "\n") { out.push(Row { text: plain(line) }) }
         return out
     }
-    if kind == "inspector" { return inspected() }
+    if kind == "inspector" { return inspected(seen) }
+    if kind.starts_with("models ") { return model_rows(kind[7..kind.len()])? }
     if kind == "plugins" {
         for line in std.text.split(bterm_says(["plugin", "commands"])?, "\n") {
             if line.is_empty() { continue }
@@ -71,42 +73,20 @@ pub fn cards(kind: str) -> Vec<Row> needs { Disk } fails { Failed } {
     out
 }
 
-/// The chats that run, each with its context and cost and what works for it.
-priv fn inspected() -> Vec<Row> needs { Disk } {
-    let out: Vec<Row> = []
-    let chats: Vec<Live> = []
-    for f in std.sys.Fs.list(live_dir()) ?? [] {
-        let text = std.sys.Fs.read_text(std.path.join(live_dir(), f.name)) ?? ""
-        let read = try std.json.decode<Live>(text)
-        if read is .Ok(c) { chats.push(c.clone()) }
-    }
-    // Agents in a terminal, but for those whose chat already told of itself.
-    let told = try bterm_says(["terminal-chats"])
-    if told is .Ok(said) {
-        for line in std.text.lines(said.clone()) {
-            let read = try std.json.decode<Live>(line.clone())
-            let .Ok(t) = read else { continue }
-            let known = false
-            for c in chats { if c.pane == t.pane { known = true } }
-            if !known { chats.push(t.clone()) }
-        }
-    }
-    for c in chats {
-        let context = if c.size == 0 { "" } else { "  context ${c.used}/${c.size}" }
-        let cost = if c.cost.is_empty() { "" } else { "  cost ${c.cost}" }
-        let place: Place = if c.pane.is_empty() { .Nowhere } else { .Card { kind: "all", pane: c.pane.clone() } }
-        out.push(Row { text: plain("${c.name}  ${c.state}$context$cost"), tone: if c.state == "needs you" { .Bad } else { .Strong }, place: place.clone() })
-        for t in c.tools { out.push(Row { text: plain("  ├ $t"), place: place.clone() }) }
-        for s in c.subagents { out.push(Row { text: plain("  └ $s"), tone: .Quiet, place: place.clone() }) }
-    }
-    if out.is_empty() { out.push(Row { text: "No agent runs", tone: .Quiet }) }
-    out
-}
-
 /// What Enter does with a card: answer it, bring it back, or go to it.
 pub fn open_card(mut s: State, kind: str, pane: str) needs { Disk } {
     if kind == "waiting" {
         ask(mut s, "Answer $pane", "answer", pane)
+        return
+    }
+    if kind.starts_with("model ") {
+        let went = try give_order(kind[6..kind.len()], Order { what: "model", value: pane.clone() })
+        s.said = match went { .Ok(_) => "Asked it to change its model", .Err(e) => e.why.clone() }
+        return
+    }
+    if kind == "agent" {
+        let went = try { let _ = bterm_says(["focus", live_of(pane)?.pane])? }
+        if went is .Err(e) { s.said = e.why.clone() }
         return
     }
     let how: Vec<str> = if kind == "plugins" { ["plugin", "run", pane.clone()] } else { [if kind == "parked" { "unpark" } else { "focus" }, pane.clone()] }

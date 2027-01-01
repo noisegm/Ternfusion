@@ -40,7 +40,7 @@ test(
     assert.equal(ctl("register", "windows", "--tern").status, 0);
     assert.ok(readFileSync(log, "utf8").includes("Classes\\tern\\shell\\open"));
     assert.equal(ctl("register", "windows", "--other").status, 2);
-    assert.equal(ctl("windows-open", "link", "bterm://chat/code-agent/id;evil").status, 1);
+    assert.equal(ctl("windows-open", "link", "bterm://chat/ompulse/id;evil").status, 1);
     assert.equal(ctl("windows-open", "link", "bterm://chat/agent/ok", "extra").status, 2);
     env.FAIL = "1";
     assert.match(ctl("register", "windows").stderr, /could not register/);

@@ -8,12 +8,12 @@ Blood Terminal puts the Company OS cockpit beside its panes. It builds on
 
 In a new integrated Bash, Zsh or Fish shell, run `bt-project` to inspect the
 current folder before opening a chat. `bt-project --next` also shows the next
-Flywheel issue. Both use `CODE_AGENT_BIN` or `code-agent`. Review the
+Flywheel issue. Both use `CODE_AGENT_BIN` or `ompulse`. Review the
 [launch files](https://github.com/noisegm/ompulse/blob/main/tools/agent/README.md#before-opening-an-unfamiliar-project)
 before trusting project code. New and changed project tools and extensions
 stay inactive in the native OMP view until reviewed with `/trust`.
 
-Run `code-agent chat` with the matching [Agent](https://github.com/noisegm/ompulse/blob/main/tools/agent/README.md) build
+Run `ompulse chat` with the matching [Agent](https://github.com/noisegm/ompulse/blob/main/tools/agent/README.md) build
 in a new shell. The PR preview also installs that build as `blood-agent`.
 On first launch, choose an account and a default model or press Tab on
 the provider screen to skip. Use `/login` to return to accounts. Click the
@@ -201,7 +201,7 @@ or macOS to check the workflow entirely with local fixtures.
   arrows at either end to reach tabs that don’t fit.
 - A tab shows how its programs are doing, when they say so in the
   [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status)
-  (OSC 7501), as omp and `code-agent` do: blue works, amber needs you, green is
+  (OSC 7501), as omp and `ompulse` do: blue works, amber needs you, green is
   done, red stopped. Out of sight, the last three also come as a Mac
   notification. The reader is `status.blood` in [`tools/keep`](../keep/README.md).
 - Programs outlive the window: [`keep`](../keep/README.md) runs them. Closing a
@@ -325,7 +325,7 @@ or macOS to check the workflow entirely with local fixtures.
   `events` says each change among the panes as a line, `restart-app` starts the
   app again, and `quit --end-programs` ends every program on the way out.
 - "New Agent Chat", "Agent Jobs", "Agent Chats So Far", "Agent Usage Limits"
-  and "Ask the Agent…" open `code-agent` (or `CODE_AGENT_BIN`) in a new pane.
+  and "Ask the Agent…" open `ompulse` (or `CODE_AGENT_BIN`) in a new pane.
   `bterm ctl ask "What changed?"` opens a pane and leaves the answer there.
   "Send Selection to Agent" (or the last command and its output) puts the text
   in the agent's prompt, unsent; `bterm ctl to-agent TEXT` does the same.
@@ -386,6 +386,9 @@ or macOS to check the workflow entirely with local fixtures.
   installs hooks for zsh, bash, fish and interactive PowerShell (`pwsh`) on
   Linux and macOS. The PowerShell pre-execution mark uses PSReadLine.
 - `widgets = "dir branch clock load usage"` puts those lines under the side list.
+  `usage` asks `ompulse usage` and `omp usage` every five minutes, so omp's
+  signed-in accounts show how much of each limit is used and when it resets.
+  `OMP_BIN` names another omp. A report older than an hour is not shown.
 - `keep_lines` sets how much scrollback Keep saves per pane for recovery after
   a crash or restart. It defaults to 3,000 lines and accepts up to 100,000.
   Set it to 0 to stop saving scrollback and remove existing copies. Alternate
@@ -533,6 +536,12 @@ it. Agents contains Reader, Spine and Console, the folding controls and the
 context line. Click the token count above the draft to inspect usage for
 the last completed reply. Missing counters are omitted. Escape closes the
 details without sending the draft.
+
+While helpers, a to-do list, waiting messages or background jobs exist, a chip
+above the draft counts them ("2 agents · To-do 2/5 · 1 queued · 1 job"). Click
+it for the list, with what each does and for how long. Escape closes it. A list
+too long for the window leaves out what has ended first. It is there to look at:
+`/crew`, `/todo` and `/jobs` change things.
 
 In a native Agent draft, drag or use Shift-Left and Shift-Right to select
 text. On macOS, Command-A selects the draft, Command-C copies and Command-X
@@ -796,6 +805,17 @@ security boundary.
 
 ### Luau
 
+Window plugins can expose actions in the command list. A Files button named
+`greet` in plugin `hello` becomes `hello.files.greet`. Pass the workspace root
+and selected paths after the command. Git actions use `git.ID`, `git.file.ID`
+or `git.line.ID`. The latter takes a root, path, side and two line numbers.
+The Luau host can inspect CSS, routes and chrome callbacks. Native toolbar
+placement, editor overrides and CSS rendering still need work.
+
+Run `node --test window.test.mjs` from this directory. Set `TERN_HELLO_WINDOW`
+to the absolute path of Tern 1.0.7's `app/tern-plugins/fixtures/hello/window.luau`
+to run the same checks with that fixture.
+
 Luau plugins require Python 3.9 or newer and `luau` on PATH
 (`brew install luau` on macOS). The supervisor starts the interpreter for
 each request and keeps the plugin's child processes and timers alive between
@@ -969,7 +989,7 @@ first. Send types Enter into the pane. `bterm ctl bar` says what it shows.
 
 Updates are off until you name your own checkout: `bterm ctl update from FOLDER`.
 `bterm ctl update` lists upstream commits. `update notes` summarizes the first 20. After a typed yes at a terminal, `update apply` fast-forwards the checkout,
-builds and installs the terminal and installs `tools/agent` as `code-agent`.
+builds and installs the terminal and installs `tools/agent` as `ompulse`.
 If installation fails, it attempts to rebuild and reinstall the previous Git
 revision and still reports failure. `update back` does the same rebuild on
 request. Neither operation rewinds the checkout.
@@ -1045,6 +1065,30 @@ shot example
   `print("shot initial")`. Blank lines and lines starting with `--` are ignored.
   Use `bterm film --run SCRIPT.lua [ARGS...]` to run a trusted production
   script directly and print its output.
+
+### Exchange recordings with Tern
+
+The optional [converter](tern_take.py) reads and writes Tern 1.0.7 STNTAKE2
+archives. Install Pillow, xxhash and zstandard in a Python 3.9+ virtual
+environment. Run these examples in this directory with a new output path
+and a trusted recording.
+
+```sh
+python -m pip install pillow xxhash zstandard
+python tern_take.py path/to/take.bin frames.zip
+python tern_take.py frames.zip take.bin
+python test_tern_take.py
+```
+
+A ZIP stores numbered PNGs in capture order. To recut in Ternfusion, use the
+cache filename for the matching plan in a private cache directory. Keep the
+original recording. ZIP export flattens layers in name order and drops anchors
+and grounds. It saves beat times and CSS viewport dimensions in ZIP entry
+comments for the return trip. Ternfusion plays the PNGs using its own plan.
+
+For a plain ZIP without these comments the converter uses the PNG dimensions
+and one beat per frame. Pass `--interval 0.25` when writing a take to override
+capture times with four frames per beat.
 
 ### Editable film cuts
 

@@ -1,5 +1,5 @@
 /// Panes beside the terminal that show the coding agent, what is handed to it,
-/// and the history of what programs said of themselves. The agent is `code-agent`
+/// and the history of what programs said of themselves. The agent is `ompulse`
 /// (or `CODE_AGENT_BIN`), which does the work; a pane only runs it.
 namespace bterm
 
@@ -18,13 +18,13 @@ priv const BT_NOTICES: u64 = 200u64
 priv const BT_ASK_LINE: str = r##"
 # With ~/.config/look/native-chat, an agent's name alone opens its native chat.
 if [ -f "$HOME/.config/look/native-chat" ] && [ -x "$__bt_look" ]; then
-  for __bt_a in claude codex copilot agy vibe code-agent; do
+  for __bt_a in claude codex copilot agy vibe ompulse; do
     eval "$__bt_a() { if [ \$# -eq 0 ]; then \"\$__bt_look\" chat ${__bt_a%-agent}; else command $__bt_a \"\$@\"; fi; }"
   done
   unset __bt_a
 fi
 # Inventory the current pane's launch hooks without opening a chat.
-bt-project() { "${CODE_AGENT_BIN:-code-agent}" project --dir "$PWD" "$@"; }
+bt-project() { "${CODE_AGENT_BIN:-ompulse}" project --dir "$PWD" "$@"; }
 # The answer is printed as it comes; a command it ends with waits to be accepted.
 __bt_ask() {
   local out cmd question sh=bash
@@ -36,7 +36,7 @@ __bt_ask() {
   fi
   [[ -n "$ZSH_VERSION" ]] && sh=zsh
   out=$(mktemp) || return
-  "${CODE_AGENT_BIN:-code-agent}" ask "$*
+  "${CODE_AGENT_BIN:-ompulse}" ask "$*
 (If a $sh command would do it, end with that command alone in a \`\`\` block.)" | tee "$out"
   cmd=$(awk '/^```/{n++; if(n==1){buf=""} else {last=buf; n=0} next} n==1{buf=buf (buf==""?"":"\n") $0} END{printf "%s", last}' "$out"); rm -f "$out"
   [[ -n "$cmd" ]] || return 0
@@ -74,12 +74,12 @@ fi
 /// The same two things for fish, which reads its own language.
 priv const BT_ASK_FISH: str = r##"
 if test -f "$HOME/.config/look/native-chat" -a -x "$__bt_look"
-  for a in claude codex copilot agy vibe code-agent
+  for a in claude codex copilot agy vibe ompulse
     eval "function $a; if test (count \$argv) -eq 0; \"\$__bt_look\" chat (string replace -- -agent '' $a); else; command $a \$argv; end; end"
   end
 end
 function bt-project
-  set -l agent "$CODE_AGENT_BIN"; test -n "$agent"; or set agent code-agent
+  set -l agent "$CODE_AGENT_BIN"; test -n "$agent"; or set agent ompulse
   "$agent" project --dir "$PWD" $argv
 end
 function '?'
@@ -88,7 +88,7 @@ function '?'
     test -n "$question"; or return 0
     set argv "$question"
   end
-  set -l agent "$CODE_AGENT_BIN"; test -n "$agent"; or set agent code-agent
+  set -l agent "$CODE_AGENT_BIN"; test -n "$agent"; or set agent ompulse
   set -l out (mktemp)
   "$agent" ask "$argv
 (If a fish command would do it, end with that command alone in a ``` block.)" | tee $out
@@ -145,7 +145,7 @@ priv fn bt_console_ask(words: [str]) -> u8 needs { std.sys.Env, std.sys.Process,
         std.sys.Stdio.eprintln("usage: bterm ask QUESTION")
         return if question != "--help" { 2u8 } else { 0u8 }
     }
-    let cmd = std.sys.command(std.sys.Env.var_non_empty("CODE_AGENT_BIN") ?? "code-agent")
+    let cmd = std.sys.command(std.sys.Env.var_non_empty("CODE_AGENT_BIN") ?? "ompulse")
     cmd.args = ["ask", question]
     cmd.stdout = .Inherit
     cmd.stderr = .Inherit
@@ -203,7 +203,7 @@ priv fn bt_chat_launch(cmd: str, ordinary: bool, attaching: bool) -> str needs {
 }
 
 priv fn bt_agent_words(words: [str]) -> Vec<str> needs { std.sys.Env } {
-    let out: Vec<str> = [std.sys.Env.var_non_empty("CODE_AGENT_BIN") ?? "code-agent"]
+    let out: Vec<str> = [std.sys.Env.var_non_empty("CODE_AGENT_BIN") ?? "ompulse"]
     for w in words { out.push(w.clone()) }
     out
 }

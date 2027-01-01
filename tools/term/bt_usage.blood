@@ -1,51 +1,52 @@
-/// Provider-specific usage adapters for the widget bar. Each adapter reads a
-/// local quota file or a documented environment value. Live vendor APIs are
-/// used only when the matching key is already in the environment.
+/// The accounts omp is signed in to, for the `usage` lines of the widget bar.
+/// `ompulse usage` tells of the servers Blood's own agent has a key for;
+/// omp keeps the subscriptions, so both are asked.
 namespace bterm
 
-priv struct BtQuota { provider: str, used: str, limit: str, unit: str }
+/// Asks both in the background. What was known stays when one does not answer.
+priv const BT_USAGE_ASK: str = r##"PATH="$PATH:$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/usr/local/bin"
+"${CODE_AGENT_BIN:-ompulse}" usage > "$0".new && mv "$0".new "$0"
+"${OMP_BIN:-omp}" usage --json --redact > "$1".new && mv "$1".new "$1"
+rm -f "$0".new "$1".new"##
 
-priv fn bt_quota_line(q: BtQuota) -> str {
-    if q.limit.is_empty() { "${q.provider} ${q.used} ${q.unit}" } else { "${q.provider} ${q.used}/${q.limit} ${q.unit}" }
-}
-
-priv fn bt_quota_from_text(provider: str, text: str) -> BtQuota {
-    let used = ""
-    let limit = ""
-    let unit = "req"
-    for line in std.text.lines(text) {
-        let t = line.trim()
-        if t.starts_with("used=") { used = t[5u64..t.len()].clone() }
-        if t.starts_with("limit=") { limit = t[6u64..t.len()].clone() }
-        if t.starts_with("unit=") { unit = t[5u64..t.len()].clone() }
-        if t.contains("/") && used.is_empty() {
-            let cut = try std.text.split_once(t, "/")
-            if cut is .Ok(pair) { used = pair.before.trim().clone(); limit = pair.after.trim().clone() }
+/// "openai-codex 7 days 100% · resets in 2d 3h" for each limit in what omp
+/// printed. Nothing for a limit that has been reset since, or an hour-old report.
+priv fn bt_usage_lines(text: str, now_ms: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let all = std.json.Value.parse(text) ?? return out
+    let made = bt_usage_at(all, ["generatedAt"]).as_u64() ?? 0
+    if made + 3_600_000 < now_ms { return out }
+    let reports = bt_usage_at(all, ["reports"])
+    if !reports.is_array() { return out }
+    for i in 0u64..reports.len() {
+        let report = reports.at(i) ?? continue
+        let limits = bt_usage_at(report, ["limits"])
+        if !limits.is_array() { continue }
+        let who = bt_usage_at(report, ["provider"]).as_str() ?? continue
+        for k in 0u64..limits.len() {
+            let limit = limits.at(k) ?? continue
+            let part = bt_usage_at(limit, ["amount", "usedFraction"]).as_f64() ?? continue
+            let name = bt_usage_at(limit, ["label"]).as_str() ?? ""
+            let line = "$who $name ${std.text.fmt_f64_fixed(std.f64.max(0.0, part * 100.0), 0)}%"
+            if bt_usage_at(limit, ["window", "resetsAt"]).as_u64() is .Some(at) {
+                if at <= now_ms { continue }
+                line.push(" · resets in ${bt_usage_wait(at - now_ms)}")
+            }
+            out.push(line)
         }
     }
-    BtQuota { provider: provider.clone(), used, limit, unit }
-}
-
-priv fn bt_usage_adapters() -> Vec<str> {
-    ["openai", "anthropic", "stencil", "omp", "ollama", "code-agent"]
-}
-
-priv fn bt_usage_read(provider: str) -> BtQuota needs { std.sys.Env, std.sys.Fs } {
-    let home = std.sys.Env.var("HSM_TERM_DIR") ?? std.path.join(std.sys.Env.var("HOME") ?? "", ".local/state/blood-terminal")
-    let file = std.path.join(home, "usage-$provider.txt")
-    if std.sys.Fs.exists(file) ?? false {
-        return bt_quota_from_text(provider, std.sys.Fs.read_text(file) ?? "")
-    }
-    let env_used = std.sys.Env.var("USAGE_${std.text.upper(provider)}_USED") ?? ""
-    let env_limit = std.sys.Env.var("USAGE_${std.text.upper(provider)}_LIMIT") ?? ""
-    BtQuota { provider: provider.clone(), used: env_used, limit: env_limit, unit: "req" }
-}
-
-priv fn bt_usage_lines() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
-    let out: Vec<str> = []
-    for name in bt_usage_adapters() {
-        let q = bt_usage_read(name)
-        if !q.used.is_empty() { out.push(bt_quota_line(q)) }
-    }
     out
+}
+
+priv fn bt_usage_at(v: std.json.Value, keys: [str]) -> std.json.Value {
+    let at = v.clone()
+    for k in keys {
+        match (try at.get(k)) { .Ok(x) => at = x.clone(), .Err(_) => return std.json.Value.Null }
+    }
+    at
+}
+
+priv fn bt_usage_wait(ms: u64) -> str {
+    let minutes = ms / 60_000
+    if minutes >= 1_440 { "${minutes / 1_440}d ${minutes % 1_440 / 60}h" } else if minutes >= 60 { "${minutes / 60}h ${minutes % 60}m" } else { "${minutes}m" }
 }

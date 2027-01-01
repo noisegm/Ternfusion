@@ -1,14 +1,18 @@
 namespace bterm
 
-test "quota text reads used, limit and slash forms" {
-    let a = bt_quota_from_text("openai", "used=12\nlimit=100\nunit=req\n")
-    assert a.used == "12" && a.limit == "100" && a.unit == "req"
-    assert bt_quota_line(a) == "openai 12/100 req"
-    let b = bt_quota_from_text("omp", "3 / 10")
-    assert b.used == "3" && b.limit == "10"
-}
-
-test "known usage adapters include the local agent and Stencil" {
-    let names = bt_usage_adapters()
-    assert names.contains("stencil") && names.contains("code-agent") && names.contains("ollama")
+test "each limit of omp's accounts is a line, without those reset since" {
+    let now: u64 = 1_800_000_000_000
+    let text = r##"{"generatedAt":1799999900000,"reports":[
+      {"provider":"openai-codex","limits":[
+        {"label":"30 days","window":{"resetsAt":1800183600000},"amount":{"usedFraction":0.78},"status":"ok"},
+        {"label":"5 hours","window":{"resetsAt":1799999999999},"amount":{"usedFraction":1}}]},
+      {"provider":"anthropic","limits":[
+        {"label":"7 days","window":{"resetsAt":1800005400000},"amount":{"usedFraction":1},"status":"exhausted"},
+        {"label":"Extra","amount":{"usedFraction":0.004}},
+        {"label":"Unknown","amount":{"used":3}}]}]}"##
+    let lines = bt_usage_lines(text, now)
+    assert lines == ["openai-codex 30 days 78% · resets in 2d 3h", "anthropic 7 days 100% · resets in 1h 30m", "anthropic Extra 0%"]
+    // An hour later the report says nothing sure any more.
+    assert bt_usage_lines(text, now + 3_600_001).is_empty()
+    assert bt_usage_lines("", now).is_empty() && bt_usage_lines("{\"reports\":3}", 0).is_empty()
 }

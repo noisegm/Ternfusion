@@ -107,7 +107,7 @@ test "SQLite wrapping is limited to tabular query output" {
 }
 
 test "Carly model is one quoted argument and empty keeps the existing launch" {
-    assert carly_model_command("code-agent chat --acp", "") == "code-agent chat --acp"
+    assert carly_model_command("ompulse chat --acp", "") == "ompulse chat --acp"
     assert carly_model_command("agent", "test; echo") == "agent --model='test; echo'"
     assert carly_model_command("agent", "--tools") == "agent"
 }

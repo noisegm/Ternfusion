@@ -1581,12 +1581,23 @@ process.stdin.on("data", (data) => {
     fs.appendFileSync(dir + "/heard", JSON.stringify(m) + "\\n");
     const version = fs.existsSync(dir + "/version") ? fs.readFileSync(dir + "/version", "utf8") : "1.0";
     if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentInfo: { name: "fake", version, ...(fs.existsSync(dir + "/silent") ? {} : { _meta: { releaseNotes: "quicker answers" } }) } } });
-    if (m.method === "session/new") send({ id: m.id, result: { sessionId: "s1" } });
+    // The choice of models, in the groups that the protocol allows.
+    const offer = (now) => ({ configOptions: [{ id: "mode", category: "mode", type: "select", currentValue: "ask", options: [{ value: "ask", name: "Ask" }] }, { id: "llm", category: "model", type: "select", currentValue: now, options: [{ group: "g", name: "Group", options: [{ value: "m-small", name: "Small" }, { value: "m-large", name: "Large" }] }] }] });
+    const offered = fs.existsSync(dir + "/models") ? offer("m-small") : {};
+    if (m.method === "session/set_config_option") {
+      if (fs.existsSync(dir + "/fixed")) send({ id: m.id, error: { code: 1, message: "not in this plan" } });
+      else send({ id: m.id, result: offer(m.params.value) });
+    }
+    if (m.method === "session/prompt" && fs.existsSync(dir + "/broken")) {
+      send({ id: m.id, error: { code: 1, message: "the provider is away" } });
+      continue;
+    }
+    if (m.method === "session/new") send({ id: m.id, result: { sessionId: "s1", ...offered } });
     if (m.method === "session/load") {
       if (fs.existsSync(dir + "/own")) up({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "changelog" }] });
       up({ sessionUpdate: "user_message_chunk", content: text("an earlier question") });
       up({ sessionUpdate: "agent_message_chunk", content: text("an earlier answer") });
-      send({ id: m.id, result: {} });
+      send({ id: m.id, result: offered });
     }
     if (m.method === "session/prompt") {
       turn = m.id;
@@ -1857,6 +1868,202 @@ test("chats with an agent over ACP: blocks, permission, diffs, subagents, files"
   own.press("enter");
   // The stand-in answers any prompt with its usual turn.
   own.see("Hello bold world");
+});
+
+test("finds agents by words and state, and orders them", () => {
+  const d = desk("inspect", {});
+  const live = path.join(d.dir, "state/look/live");
+  mkdirSync(live, { recursive: true });
+  const put = (name, more, at) => {
+    writeFileSync(
+      path.join(live, name),
+      JSON.stringify({ name, session: "s", pane: name, ...more }),
+    );
+    utimesSync(path.join(live, name), at, at);
+  };
+  put("alpha", { state: "idle", task: "Write the letter", model: "Large" }, 3000);
+  put(
+    "beta",
+    { state: "working", tools: ["run cargo test"], used: 5, size: 10, cost: "0.25" },
+    1000,
+  );
+  put("gamma", { state: "idle", failed: true, subagents: ["crew scout: read"] }, 2000);
+  const terminal = standIn(
+    "inspect-term",
+    `[ "$2" = terminal-chats ] && echo '{"name":"claude","pane":"1.9","state":"needs you"}'; exit 0`,
+  );
+  const w = openWith("inspect", { ...d.own, HSM_BTERM: terminal }, "cards", "inspector");
+  w.see("claude  needs you");
+  assert.match(w.screen(), /^ *Agents/m);
+  assert.match(w.screen(), /beta  working  context 5\/10  cost 0.25/);
+  assert.match(w.screen(), /alpha  idle  Large/);
+  assert.match(w.screen(), /› Write the letter/);
+  assert.match(w.screen(), /gamma  failed/);
+  const order = () =>
+    [...w.screen().matchAll(/(alpha|beta|gamma|claude)  (?:idle|working|failed|needs you)/g)]
+      .map((m) => m[1])
+      .join(" ");
+  const shows = (text) => until(() => order() === text);
+  w.type("o");
+  w.see("by state");
+  shows("claude gamma beta alpha");
+  w.type("o");
+  w.see("by recent");
+  shows("alpha gamma beta claude");
+  w.type("o");
+  w.see("by name");
+  shows("alpha beta claude gamma");
+  for (const [state, name] of [
+    ["needs you", "claude"],
+    ["working", "beta"],
+    ["failed", "gamma"],
+    ["idle", "alpha"],
+  ]) {
+    w.type("f");
+    w.see(`only ${state}`);
+    shows(name);
+  }
+  w.type("f");
+  shows("alpha beta claude gamma");
+  // Every word counts, wherever it stands, and in either case.
+  for (const [words, name] of [
+    ["LETTER large", "alpha"],
+    ["cargo", "beta"],
+    ["scout", "gamma"],
+  ]) {
+    w.type("/");
+    w.type(words);
+    shows(name);
+    w.press("esc");
+    shows("alpha beta claude gamma");
+  }
+  w.type("/");
+  w.type("letter cargo");
+  w.see("No agent fits");
+  w.press("backspace", "backspace", "backspace", "backspace", "backspace", "backspace");
+  shows("alpha");
+  // The list stays narrow after Enter, and letters are keys again.
+  w.press("enter");
+  w.type("o");
+  w.see("“letter”");
+  shows("alpha");
+  w.type("q");
+});
+
+test("stops an agent, asks again and changes its model from the inspector", async () => {
+  const d = desk("orders", {});
+  actor(d);
+  writeFileSync(path.join(d.dir, "models"), "");
+  const own = { ...d.own, HSM_BTERM: standIn("orders-term", "exit 0") };
+  const chat = openWith("orders-chat", own, "chat", "fake");
+  chat.see("bterm://chat/fake/s1");
+  const heard = (method) =>
+    d
+      .read("heard")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l))
+      .filter((m) => m.method === method);
+  const w = openWith("orders", own, "cards", "inspector");
+  w.see("fake  idle  Small");
+  w.type("r");
+  w.see("nothing to ask again");
+  w.type("x");
+  w.see("Stop this agent's turn");
+  w.type("y");
+  w.see("Nothing runs in this chat");
+  assert.equal(heard("session/cancel").length, 0);
+
+  chat.type("change it");
+  chat.press("enter");
+  w.see("fake  needs you");
+  w.see("› change it");
+  w.type("x");
+  w.see("Stop this agent's turn");
+  w.type("n");
+  await settled();
+  assert.equal(heard("session/cancel").length, 0, "nothing before a yes");
+  w.type("x");
+  w.type("y");
+  w.see("Asked it to stop");
+  chat.see("Asked to stop");
+  until(() => heard("session/cancel").length === 1);
+  assert.match(d.read("heard"), /"outcome":\{"outcome":"cancelled"\}/);
+  w.see("fake  idle");
+
+  // A turn that fails says so, and its question can be asked again.
+  writeFileSync(path.join(d.dir, "broken"), "");
+  chat.type("again please");
+  chat.press("enter");
+  w.see("fake  failed");
+  rmSync(path.join(d.dir, "broken"));
+  chat.type("half a thought");
+  w.type("r");
+  w.see("Asked again");
+  until(() => heard("session/prompt").length === 3);
+  assert.equal(heard("session/prompt")[2].params.prompt[0].text, "again please");
+  chat.see("half a thought");
+  w.see("fake  needs you");
+
+  // The model changes while a turn runs; the agent says which one it uses.
+  w.type("m");
+  w.see("● Small");
+  w.press("down", "enter");
+  w.see("● Large");
+  assert.deepEqual(heard("session/set_config_option")[0].params, {
+    sessionId: "s1",
+    configId: "llm",
+    value: "m-large",
+  });
+  writeFileSync(path.join(d.dir, "fixed"), "");
+  w.press("up", "enter");
+  chat.see("The model stays: not in this plan");
+  w.see("● Large");
+  w.press("esc");
+  w.see("Large");
+
+  // A chat that has gone without a word does not take orders.
+  const live = path.join(d.dir, "state/look/live");
+  writeFileSync(
+    path.join(live, "dead-s9"),
+    JSON.stringify({ name: "dead", session: "s9", state: "working", can: ["stop"] }),
+  );
+  w.type("/");
+  w.type("dead");
+  w.see("dead  working");
+  w.press("enter");
+  w.type("x");
+  w.type("y");
+  w.see("does not answer");
+  assert.deepEqual(readdirSync(path.join(d.dir, "state/look/orders")), []);
+  w.type("m");
+  w.see("does not let its model be changed");
+  w.type("q");
+  chat.press("ctrl-q");
+});
+
+test("a chat without a choice of models says so, and one in a terminal takes no orders", () => {
+  const d = desk("plain", {});
+  actor(d);
+  const terminal = standIn(
+    "plain-term",
+    `[ "$2" = terminal-chats ] && echo '{"name":"claude","pane":"1.9","state":"working"}'; exit 0`,
+  );
+  const own = { ...d.own, HSM_BTERM: terminal };
+  const chat = openWith("plain-chat", own, "chat", "fake");
+  chat.see("bterm://chat/fake/s1");
+  const w = openWith("plain", own, "cards", "inspector");
+  w.see("fake  idle");
+  w.type("m");
+  w.see("does not let its model be changed");
+  w.type("/");
+  w.type("claude");
+  w.press("enter");
+  w.see("“claude”");
+  w.type("x");
+  w.see("takes no orders from here");
+  w.type("q");
+  chat.press("ctrl-q");
 });
 
 /** A program for look to call in place of one that needs a real machine. */
@@ -2334,7 +2541,7 @@ fs.writeFileSync(file, JSON.stringify(all));
 test("shows the assistant's schedules and memory, and runs, pauses and deletes them", () => {
   const home = path.join(base, "agent");
   mkdirSync(path.join(home, "memory"), { recursive: true });
-  const agent = path.join(base, "code-agent");
+  const agent = path.join(base, "ompulse");
   writeFileSync(agent, AGENT);
   chmodSync(agent, 0o755);
   writeFileSync(

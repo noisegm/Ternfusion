@@ -116,6 +116,42 @@ priv fn bt_context_box(w: f32, h: f32, count: u64) -> BtContextBox {
     BtContextBox { x: (w - width) * 0.5, y: (h - height) * 0.5, width, height }
 }
 
+/// A sheet stays for a press inside of it, except on its Close button.
+priv fn bt_sheet_keeps(panel: BtContextBox, x: f32, y: f32) -> bool {
+    let right = panel.x + panel.width
+    let bottom = panel.y + panel.height
+    let close = x >= right - 90.0 && x < right - 18.0 && y >= bottom - 43.0 && y < bottom - 11.0
+    !close && x >= panel.x && x < right && y >= panel.y && y < bottom
+}
+
+/// The sheet over a chat: a heading, what `body` draws and a Close button.
+priv fn bt_sheet(mut v: ui.View<BtMsg>, pal: ChPalette, key: str, panel: BtContextBox, heading: str, closes: str, body: |mut ui.View<BtMsg>| -> ()) {
+    let fg = ch_ink(pal)
+    let style = v.style(ui.Style {
+        bg: .Some(ch_role(pal, .Bg6)), border: .Some(ch_fill(pal, 0.25, 0.16)),
+        border_w: 1.0, radius: 14.0, shadow_blur: 12.0, shadow_alpha: 0.22, shadow_dy: 4.0,
+        fade_enter: true, fade_exit: true, enter_dy: 5.0, transition: .Curve(ui.motion.SWIFT.enter), clip_children: true,
+    })
+    let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if pal.is_dark { 0.28 } else { 0.08 })) })
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(panel.x, panel.y), style: shade }) { mut v =>
+        v.col("breakdown", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(18.0, 0.0), style }) { mut v =>
+            v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center }) { mut v =>
+                v.text_box("label", heading, .Fill, .Hug, ch_text_style(mut v, fg, 14.0, ui.FACE_SEMIBOLD))
+            }
+            body(mut v)
+            v.row("actions", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 }, align: .Center }) { mut v =>
+                v.spacer("room", .Fill, .Fill)
+                let button = v.style(ui.Style { bg: .Some(ch_fill(pal, 0.21, 0.08)), hover_bg: .Some(ch_fill(pal, 0.27, 0.15)), radius: 8.0, transition: .Curve(ui.motion.LEAD.enter) })
+                v.row("close", ui.Box { w: .Fixed { pt: 72.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style: button }) { mut v =>
+                    bt_omp_button(mut v, .Content)
+                    v.describe(ch_selection(false), closes)
+                    v.text("label", "Close", ch_text_style(mut v, fg, 13.0, ui.FACE_MEDIUM))
+                }
+            }
+        }
+    }
+}
+
 /// A dismissing click must not also activate Send or type in the PTY.
 priv fn bt_context_press(surface: BtOmpSurface, x: f32, y: f32, mut open: bool, w: f32, h: f32) -> bool {
     if surface is .Picker(_) { open = false; return false }
@@ -126,10 +162,7 @@ priv fn bt_context_press(surface: BtOmpSurface, x: f32, y: f32, mut open: bool, 
             _ => 0u64,
         }
         let panel = bt_context_box(w, h, count)
-        let right = panel.x + panel.width
-        let bottom = panel.y + panel.height
-        let close = x >= right - 90.0 && x < right - 18.0 && y >= bottom - 43.0 && y < bottom - 11.0
-        open = !close && x >= panel.x && x < right && y >= panel.y && y < bottom
+        open = bt_sheet_keeps(panel, x, y)
         return true
     }
     open = match surface {
@@ -145,7 +178,7 @@ priv fn bt_context_hit(home: BtOmp, box: BtOmpLayout, x: f32, y: f32) -> bool {
 }
 
 priv fn bt_context_overlay(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, box: BtOmpLayout, w: f32, h: f32) {
-    if !home.context_open && !home.streaming { bt_voice_overlay(mut v, pal, home.voice, w) }
+    if !home.context_open && !home.work_open && !home.streaming { bt_voice_overlay(mut v, pal, home.voice, w) }
     if !bt_context_visible(home, box) { return }
     let fg = ch_ink(pal)
     let muted = ch_role(pal, .T3)
@@ -181,50 +214,30 @@ priv fn bt_context_overlay(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, b
     let label = if home.label.is_empty() { home.model.clone() } else { home.label.clone() }
     let heading = if label.is_empty() { "Context" } else { "Context · $label" }
     let ink = bt_context_ink(pal, home)
-    let style = v.style(ui.Style {
-        bg: .Some(ch_role(pal, .Bg6)), border: .Some(ch_fill(pal, 0.25, 0.16)),
-        border_w: 1.0, radius: 14.0, shadow_blur: 12.0, shadow_alpha: 0.22, shadow_dy: 4.0,
-        fade_enter: true, fade_exit: true, enter_dy: 5.0, transition: .Curve(ui.motion.SWIFT.enter), clip_children: true,
-    })
-    let shade = v.style(ui.Style { bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if pal.is_dark { 0.28 } else { 0.08 })) })
-    v.col("usage_detail", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(panel.x, panel.y), style: shade }) { mut v =>
-        v.col("breakdown", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(18.0, 0.0), style }) { mut v =>
-            v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: 42.0 }, align: .Center }) { mut v =>
-                v.text_box("label", heading, .Fill, .Hug, ch_text_style(mut v, fg, 14.0, ui.FACE_SEMIBOLD))
+    bt_sheet(mut v, pal, "usage_detail", panel, heading, "Close context details") { mut v =>
+        v.row("summary", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 6.0 }) { mut v =>
+            if home.context_detail.used > 0 && home.context_pct is .Some(pct) {
+                let used = home.context_detail.used
+                v.text("tokens", "$used", ch_text_style(mut v, fg, 21.0, ui.FACE_SEMIBOLD))
+                v.text_box("share", "of $capacity tokens · $pct%", .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR))
+            } else { v.text_box("summary", title, .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR)) }
+        }
+        let track = v.style(ui.Style { bg: .Some(ch_fill(pal, 0.24, 0.13)), radius: 4.0, clip_children: true })
+        v.row("track", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 }, style: track }) { mut v =>
+            if home.context_pct is .Some(pct) && pct > 0 {
+                let portion = std.num.min(100u64, pct).to_f32() / 100.0
+                v.rect("used", ui.Box { w: .Fixed { pt: (panel.width - 36.0) * portion }, h: .Fill, style: v.style(ui.Style { bg: .Some(ink) }) })
             }
-            v.row("summary", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 6.0 }) { mut v =>
-                if home.context_detail.used > 0 && home.context_pct is .Some(pct) {
-                    let used = home.context_detail.used
-                    v.text("tokens", "$used", ch_text_style(mut v, fg, 21.0, ui.FACE_SEMIBOLD))
-                    v.text_box("share", "of $capacity tokens · $pct%", .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR))
-                } else { v.text_box("summary", title, .Fill, .Hug, ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR)) }
-            }
-            let track = v.style(ui.Style { bg: .Some(ch_fill(pal, 0.24, 0.13)), radius: 4.0, clip_children: true })
-            v.row("track", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 }, style: track }) { mut v =>
-                if home.context_pct is .Some(pct) && pct > 0 {
-                    let portion = std.num.min(100u64, pct).to_f32() / 100.0
-                    v.rect("used", ui.Box { w: .Fixed { pt: (panel.width - 36.0) * portion }, h: .Fill, style: v.style(ui.Style { bg: .Some(ink) }) })
-                }
-            }
-            v.spacer("gap", .Fill, .Fixed { pt: 8.0 })
-            for item in details {
-                let row_style = v.style(ui.Style { radius: 8.0, hover_bg: .Some(ch_fill(pal, 0.20, 0.08)), transition: .Curve(ui.motion.LEAD.enter) })
-                v.row(item.0, ui.Box { w: .Fill, h: .Fixed { pt: step }, pad: ui.Insets.xy(8.0, 0.0), gap: 7.0, align: .Center, style: row_style }) { mut v =>
-                    let dot = if item.0 == "Free space" { muted } else { ink }
-                    v.rect("marker", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(dot), radius: 2.0 }) })
-                    v.text("label", item.0, ch_text_style(mut v, fg, 12.0, ui.FACE_REGULAR))
-                    v.spacer("space", .Fill, .Fill)
-                    v.text("value", item.1, ch_text_style(mut v, muted, 12.0, ui.FACE_MEDIUM))
-                }
-            }
-            v.row("actions", ui.Box { w: .Fill, h: .Fixed { pt: 54.0 }, align: .Center }) { mut v =>
-                v.spacer("room", .Fill, .Fill)
-                let button = v.style(ui.Style { bg: .Some(ch_fill(pal, 0.21, 0.08)), hover_bg: .Some(ch_fill(pal, 0.27, 0.15)), radius: 8.0, transition: .Curve(ui.motion.LEAD.enter) })
-                v.row("close", ui.Box { w: .Fixed { pt: 72.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style: button }) { mut v =>
-                    bt_omp_button(mut v, .Content)
-                    v.describe(ch_selection(false), "Close context details")
-                    v.text("label", "Close", ch_text_style(mut v, fg, 13.0, ui.FACE_MEDIUM))
-                }
+        }
+        v.spacer("gap", .Fill, .Fixed { pt: 8.0 })
+        for item in details {
+            let row_style = v.style(ui.Style { radius: 8.0, hover_bg: .Some(ch_fill(pal, 0.20, 0.08)), transition: .Curve(ui.motion.LEAD.enter) })
+            v.row(item.0, ui.Box { w: .Fill, h: .Fixed { pt: step }, pad: ui.Insets.xy(8.0, 0.0), gap: 7.0, align: .Center, style: row_style }) { mut v =>
+                let dot = if item.0 == "Free space" { muted } else { ink }
+                v.rect("marker", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(dot), radius: 2.0 }) })
+                v.text("label", item.0, ch_text_style(mut v, fg, 12.0, ui.FACE_REGULAR))
+                v.spacer("space", .Fill, .Fill)
+                v.text("value", item.1, ch_text_style(mut v, muted, 12.0, ui.FACE_MEDIUM))
             }
         }
     }

@@ -1,0 +1,176 @@
+/// The agents that run: found by words or state, put in an order, and told to
+/// stop, ask again or change model. A chat of ours says what it takes in its
+/// live record, and takes it from a file that this list leaves for it.
+namespace look
+
+/// What the inspector shows: the words to find, one state or all, and the order.
+pub struct Looked { pub words: str = "", pub state: str = "", pub by: str = "" }
+
+pub struct Agent {
+    /// The name of its live record; none for an agent in a plain terminal.
+    pub key: str = ""
+    /// When its record last changed, in nanoseconds.
+    pub changed: i64 = 0
+    pub live: Live
+}
+
+@derive(std.Json)
+pub struct Order { pub what: str, pub value: str = "" }
+
+priv fn orders_dir() -> str needs { std.sys.Env } { std.path.join(state_dir(), "orders") }
+
+/// One of the four states that agents are found and ordered by.
+pub fn agent_state(l: Live) -> str {
+    if l.failed || l.state == "error" { return "failed" }
+    match l.state { "needs you" => "needs you", "working" | "running" => "working", _ => "idle" }
+}
+
+/// The state after `was`, around over all of them.
+pub fn next_state(was: str) -> str {
+    match was { "" => "needs you", "needs you" => "working", "working" => "failed", "failed" => "idle", _ => "" }
+}
+
+pub fn next_order(was: str) -> str { match was { "" => "state", "state" => "recent", "recent" => "name", _ => "" } }
+
+/// Whether an agent has every word that was typed, in its name, model, task,
+/// state, tools or subagents, and is in the state asked for.
+pub fn agent_fits(a: Agent, seen: Looked) -> bool {
+    if !seen.state.is_empty() && agent_state(a.live) != seen.state { return false }
+    let all = "${a.live.name} ${a.live.model} ${a.live.task} ${agent_state(a.live)} ${std.text.join(a.live.tools, " ")} ${std.text.join(a.live.subagents, " ")}"
+    let text = std.text.lower(all)
+    for w in std.text.split(std.text.lower(seen.words), " ") { if !text.contains(w) { return false } }
+    true
+}
+
+priv fn urgency(state: str) -> u64 { match state { "needs you" => 0, "failed" => 1, "working" => 2, _ => 3 } }
+
+/// Whether `a` stands before `b`; the name decides between equals.
+priv fn agent_order(a: Agent, b: Agent, by: str) -> Ordering {
+    let first: Ordering = match by {
+        "state" => std.Ord.cmp(urgency(agent_state(a.live)), urgency(agent_state(b.live))),
+        "recent" => std.Ord.cmp(b.changed, a.changed),
+        _ => .Equal,
+    }
+    if first is .Equal { std.text.cmp("${a.live.name} ${a.key} ${a.live.pane}", "${b.live.name} ${b.key} ${b.live.pane}") } else { first }
+}
+
+pub fn picked_agents(move all: Vec<Agent>, seen: Looked) -> Vec<Agent> {
+    let out: Vec<Agent> = []
+    for a in all { if agent_fits(a, seen) { out.push(a.clone()) } }
+    if !seen.by.is_empty() { out.sort_by { a, b => agent_order(a, b, seen.by) } }
+    out
+}
+
+/// The chats that keep a record, and the agents in terminals that do not.
+priv fn agents_here() -> Vec<Agent> needs { Disk } {
+    let out: Vec<Agent> = []
+    for f in std.sys.Fs.list(live_dir()) ?? [] {
+        let file = std.path.join(live_dir(), f.name)
+        let read = try std.json.decode<Live>(std.sys.Fs.read_text(file) ?? "")
+        let .Ok(live) = read else { continue }
+        let stat = try std.sys.Fs.stat(file)
+        let changed: i64 = match stat { .Ok(s) => s.modified.ns, .Err(_) => 0 }
+        out.push(Agent { key: f.name.clone(), changed, live: live.clone() })
+    }
+    let told = try bterm_says(["terminal-chats"])
+    let .Ok(said) = told else { return out }
+    for line in std.text.lines(said) {
+        let read = try std.json.decode<Live>(line)
+        let .Ok(live) = read else { continue }
+        let known = false
+        for a in out { if a.live.pane == live.pane { known = true } }
+        if !known { out.push(Agent { live: live.clone() }) }
+    }
+    out
+}
+
+/// Each agent with its context and cost, its task, and what works for it.
+priv fn inspected(seen: Looked) -> Vec<Row> needs { Disk } {
+    let all = agents_here()
+    let none = all.is_empty()
+    let out: Vec<Row> = []
+    for a in picked_agents(move all, seen) {
+        let c: view Live = a.live
+        let context = if c.size == 0 { "" } else { "  context ${c.used}/${c.size}" }
+        let cost = if c.cost.is_empty() { "" } else { "  cost ${c.cost}" }
+        let model = if c.model.is_empty() { "" } else { "  ${c.model}" }
+        let state: str = if c.failed { "failed" } else { c.state.clone() }
+        let place: Place = if !a.key.is_empty() { .Card { kind: "agent", pane: a.key.clone() } } else if c.pane.is_empty() { .Nowhere } else { .Card { kind: "all", pane: c.pane.clone() } }
+        out.push(Row { text: plain("${c.name}  $state$context$cost$model"), tone: if state == "needs you" || state == "failed" { .Bad } else { .Strong }, place: place.clone() })
+        if !c.task.is_empty() { out.push(Row { text: plain("  › ${c.task}"), tone: .Quiet, place: place.clone() }) }
+        for t in c.tools { out.push(Row { text: plain("  ├ $t"), place: place.clone() }) }
+        for s in c.subagents { out.push(Row { text: plain("  └ $s"), tone: .Quiet, place: place.clone() }) }
+    }
+    if out.is_empty() { out.push(Row { text: if none { "No agent runs" } else { "No agent fits" }, tone: .Quiet }) }
+    out
+}
+
+priv fn inspector_title(seen: Looked) -> str {
+    let out = "Agents"
+    if !seen.state.is_empty() { out.push(" · only ${seen.state}") }
+    if !seen.words.is_empty() { out.push(" · “${seen.words}”") }
+    if !seen.by.is_empty() { out.push(" · by ${seen.by}") }
+    out
+}
+
+priv fn live_of(key: str) -> Live needs { Disk } fails { Failed } {
+    let read = try std.json.decode<Live>(std.sys.Fs.read_text(std.path.join(live_dir(), key)) ?? "")
+    match read { .Ok(l) => l.clone(), .Err(_) => fail Failed { why: "That chat has ended" } }
+}
+
+/// The models a chat offers, the one it uses marked.
+priv fn model_rows(key: str) -> Vec<Row> needs { Disk } fails { Failed } {
+    let live = live_of(key)?
+    let out: Vec<Row> = []
+    for m in live.models {
+        out.push(Row { text: plain("${if m.name == live.model { "●" } else { " " }} ${m.name}"), place: .Card { kind: "model $key", pane: m.id.clone() } })
+    }
+    if out.is_empty() { fail Failed { why: "This chat does not let its model be changed from here" } }
+    out
+}
+
+/// Leaves an order for a chat and waits until it has taken it.
+priv fn give_order(key: str, order: Order) needs { Disk } fails { Failed } {
+    let file = std.path.join(orders_dir(), key)
+    try {
+        std.sys.Fs.make_dir_all(orders_dir())?
+        std.sys.Fs.write_atomic(file, std.json.encode(order))?
+    } catch { std.sys.IoError { kind, .. } => fail Failed { why: "cannot write $file: ${kind.message()}" } }
+    for _ in 0..40 {
+        if !(std.sys.Fs.exists(file) ?? true) { return }
+        std.sys.Clock.sleep(std.time.millis(50))
+    }
+    let _ = try std.sys.Fs.remove(file)
+    fail Failed { why: "The chat does not answer" }
+}
+
+/// Stops the turn of an agent, or asks its last question again.
+priv fn tell_agent(mut s: State, key: str, what: str) needs { Disk } {
+    let went = try {
+        if !live_of(key)?.can.contains(what) { fail Failed { why: if what == "stop" { "Nothing runs in this chat that can be stopped" } else { "This chat has nothing to ask again" } } }
+        give_order(key, Order { what: what.clone() })?
+    }
+    s.said = match went { .Ok(_) => if what == "stop" { "Asked it to stop" } else { "Asked again" }, .Err(e) => e.why.clone() }
+}
+
+/// The keys of the inspector; false to leave one to the others.
+priv fn inspector_key(mut s: State, mut here: Here, chosen: Place, c: str) -> bool needs { Disk } {
+    match c {
+        "/" => { s.asking = .Find; s.words = ""; here.narrowing = true; here.agents.words = "" },
+        "f" => here.agents.state = next_state(here.agents.state),
+        "o" => here.agents.by = next_order(here.agents.by),
+        "x" | "r" | "m" => {
+            if chosen is .Card { kind, pane: key } && kind == "agent" {
+                match c {
+                    "x" => confirm(mut s, "Stop this agent's turn", "agent-stop", key),
+                    "r" => tell_agent(mut s, key, "retry"),
+                    _ => go(mut s, .Cards("models $key"), here),
+                }
+            } else { s.said = "This agent takes no orders from here; ↩ goes to it" }
+            return true
+        },
+        _ => return false,
+    }
+    again(mut s, here)
+    true
+}

@@ -274,7 +274,7 @@ index 5e60141..7b46aa2 100644
 +    omp_folds: BtOmpFolds = BtOmpFolds {},
 +    omp_review: BtReview = BtReview {},
 +    draft_selection: BtDraftSelection = BtDraftSelection {},
-+    omp_context_open: bool = false,
++    omp_context_open: bool = false, omp_work_open: bool = false,
 +    omp_scroll: Option<BtOmpAnchor> = .None,
 +    omp_wheel: BtOmpWheel = BtOmpWheel {}, omp_clock_ns: u64 = 0,
 +    omp_home: BtHomeClock = BtHomeClock {},

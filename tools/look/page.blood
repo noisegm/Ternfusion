@@ -273,6 +273,8 @@ priv fn help(p: Page) -> str {
         .Db(_) | .Table { .. } => "↩ show   : SQL   ← back   q quit",
         .Records(_) => "↩ show the record   : filter   e edit   ← back   q quit",
         .Picked { .. } => "↩ show the record   w change   u undo   : filter   ← back   q quit",
+        .Cards(kind) if kind == "inspector" => "↩ go to   / find   f state   o order   x stop   r ask again   m model   q quit",
+        .Cards(kind) if kind.starts_with("models ") => "↩ use it   ← back   q quit",
         _ => "↩ show   ← back   / find   n next   q quit",
     }
 }

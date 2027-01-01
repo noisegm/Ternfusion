@@ -44,7 +44,7 @@ pub fn site() -> Site needs { Desk } {
         },
         tern: setting("HSM_TERN_BIN", first_of(["/Applications/Tern.app/Contents/MacOS/tern", std.path.join(bin, "tern")], "")),
         index: setting("CODE_INDEX_BIN", std.path.join(bin, "code-index")),
-        agent: setting("CODE_AGENT_BIN", std.path.join(bin, "code-agent")),
+        agent: setting("CODE_AGENT_BIN", first_of([std.path.join(bin, "ompulse")], "ompulse")),
     }
 }
 

@@ -45,6 +45,15 @@ pub struct Talk {
     priv full_thoughts: bool = false
     /// The agent answers `/changelog` itself.
     priv own_changelog: bool = false
+    /// The last question sent from here, and whether its turn went wrong.
+    priv last: str = ""
+    priv failed: bool = false
+    /// The option that sets the model, its choices and the one in use, and the
+    /// request that changes it.
+    priv model_option: str = ""
+    priv models: Vec<Offer> = []
+    priv model: str = ""
+    priv choosing: u64 = 0
 }
 
 /// The agents that are known by name; ~/.config/look/agents adds and replaces.
@@ -54,7 +63,7 @@ priv fn agent_command(name: str) -> str needs { Disk } {
         if found(l, "=") is .Some(at) && std.text.trim(l[0..at]) == name { return std.text.trim(l[at + 1..l.len()]).clone() }
     }
     match name {
-        "code" => "${std.sys.Env.var("CODE_AGENT_BIN") ?? "code-agent"} chat --acp",
+        "code" => "${std.sys.Env.var("CODE_AGENT_BIN") ?? "ompulse"} chat --acp",
         "claude" => "claude-agent-acp",
         "codex" => "codex-acp",
         "copilot" => "copilot --acp",
@@ -149,6 +158,7 @@ priv fn Talk.update(mut t: Talk, u: view std.json.Value) needs { std.sys.Clock }
             t.own_changelog = false
             for i in 0..all.len() { if all.at_view(i) is .Some(c) && text_in(c, "name") == "changelog" { t.own_changelog = true } }
         },
+        "config_option_update" => t.options(u),
         "agent_message_chunk" => t.say("say", text),
         "agent_thought_chunk" => t.say("think", text),
         "user_message_chunk" => t.say("you", text),
@@ -237,12 +247,21 @@ priv fn Talk.sum_up(mut t: Talk) {
 
 // What the inspector reads -------------------------------------------------------
 
+/// A model an agent can use.
+@derive(std.Json)
+pub struct Offer { pub id: str, pub name: str }
+
 /// One chat as the inspector shows it.
 @derive(std.Json)
 pub struct Live {
     pub name: str = "", pub session: str = "", pub pane: str = "", pub state: str = "",
     pub used: u64 = 0, pub size: u64 = 0, pub cost: str = "",
     pub tools: Vec<str> = [], pub subagents: Vec<str> = [],
+    /// What it was asked last, and whether that went wrong.
+    pub task: str = "", pub failed: bool = false,
+    pub model: str = "", pub models: Vec<Offer> = [],
+    /// The orders it takes now: stop, retry, model.
+    pub can: Vec<str> = [],
 }
 
 pub fn live_dir() -> str needs { std.sys.Env } { std.path.join(state_dir(), "live") }
@@ -261,12 +280,91 @@ priv fn Talk.publish(mut t: Talk) needs { Disk } {
         if t.blocks[i].kind == "tool" && running { tools.push(t.blocks[i].title.clone()) }
         if t.blocks[i].kind == "subagent" { subagents.push("${t.blocks[i].title}  ${if running { "running" } else { t.blocks[i].status }}") }
     }
-    let state = if !t.asked.is_empty() { "needs you" } else if t.turn != 0 { "working" } else { "idle" }
-    let text = std.json.encode(Live { name: t.name.clone(), session: t.session.clone(), pane: chat_pane(), state, used: t.used, size: t.size, cost: t.cost.clone(), tools, subagents })
+    let state = if !t.asked.is_empty() { "needs you" } else if t.turn != 0 && !t.gone { "working" } else { "idle" }
+    let can: Vec<str> = []
+    if !t.gone {
+        if t.turn != 0 { can.push("stop") } else if !t.last.is_empty() { can.push("retry") }
+        if !t.models.is_empty() { can.push("model") }
+    }
+    let model = t.model.clone()
+    for m in t.models { if m.id == t.model { model = m.name.clone() } }
+    let lines = std.text.split(std.text.trim(t.last), "\n")
+    let text = std.json.encode(Live { task: clip_words(lines[0]), failed: t.failed || (t.gone && t.turn != 0), model, models: t.models.clone(), can, name: t.name.clone(), session: t.session.clone(), pane: chat_pane(), state, used: t.used, size: t.size, cost: t.cost.clone(), tools, subagents })
     if text == t.told { return }
     t.told = text.clone()
     let _ = try std.sys.Fs.make_dir_all(live_dir())
     let _ = try std.sys.Fs.write(t.live_file(), std.bytes.of_str(text))
+}
+
+/// The start of a line that may be long.
+priv fn clip_words(line: str) -> str {
+    let at: u64 = 0
+    for _ in 0..120 { if at >= line.len() { return line.clone() }; at = std.text.next_grapheme(line, at) }
+    if at >= line.len() { line.clone() } else { "${line[0..at]}…" }
+}
+
+/// Keeps the choice of models among an agent's options; the list may be in groups.
+priv fn Talk.options(mut t: Talk, from: view std.json.Value) {
+    let .Some(all) = from.get_view("configOptions") else { return }
+    t.models.clear()
+    t.model = ""
+    for i in 0..all.len() {
+        let .Some(o) = all.at_view(i) else { continue }
+        if text_in(o, "category") != "model" || text_in(o, "type") != "select" { continue }
+        t.model_option = text_in(o, "id")
+        t.model = text_in(o, "currentValue")
+        if o.get_view("options") is .Some(list) { offers_in(list, mut t.models) }
+        return
+    }
+}
+
+priv fn offers_in(list: view std.json.Value, mut out: Vec<Offer>) {
+    for i in 0..list.len() {
+        let .Some(x) = list.at_view(i) else { continue }
+        if x.get_view("options") is .Some(inner) { offers_in(inner, mut out); continue }
+        let id = text_in(x, "value")
+        let name = text_in(x, "name")
+        if !id.is_empty() { out.push(Offer { name: if name.is_empty() { id.clone() } else { name }, id }) }
+    }
+}
+
+/// Does what the inspector left for this chat to do. What no longer fits, such
+/// as a stop after the turn has ended, is let go.
+priv fn Talk.obey(mut t: Talk) needs { All } {
+    if t.session.is_empty() { return }
+    let file = std.path.join(orders_dir(), std.path.file_name(t.live_file()) ?? "")
+    let read: Option<str> = try std.sys.Fs.read_text(file)
+    let .Some(text) = read else { return }
+    let _ = try std.sys.Fs.remove(file)
+    let got = try std.json.decode<Order>(text)
+    let .Ok(order) = got else { return }
+    if t.gone { return }
+    match order.what {
+        "stop" => if t.turn != 0 { t.stop() },
+        "retry" => if t.turn == 0 && !t.last.is_empty() { t.put(t.last.clone()) },
+        "model" => for m in t.models {
+            if m.id != order.value { continue }
+            t.choosing = t.request("session/set_config_option", "{\"sessionId\":${quoted_json(t.session)},\"configId\":${quoted_json(t.model_option)},\"value\":${quoted_json(m.id)}}")
+            return
+        },
+        _ => {},
+    }
+}
+
+/// Sends a question and starts a turn.
+priv fn Talk.put(mut t: Talk, words: str) needs { All } {
+    t.blocks.push(Block { kind: "you", text: words.clone() })
+    t.first_of_turn = t.blocks.len()
+    t.last = words.clone()
+    t.failed = false
+    t.turn = t.request("session/prompt", "{\"sessionId\":${quoted_json(t.session)},\"prompt\":[{\"type\":\"text\",\"text\":${quoted_json(words)}}]}")
+    if !t.in_plane { report("working", words) }
+}
+
+priv fn Talk.stop(mut t: Talk) {
+    t.send("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":${quoted_json(t.session)}}}")
+    if !t.asked.is_empty() { t.send("{\"jsonrpc\":\"2.0\",\"id\":${t.asked},\"result\":{\"outcome\":{\"outcome\":\"cancelled\"}}}"); t.asked = "" }
+    t.note("Asked to stop")
 }
 
 // What the agent sends ----------------------------------------------------------
@@ -323,9 +421,15 @@ priv fn Talk.hear(mut t: Talk, line: str) needs { All } {
         t.open_sheet(m)
         return
     }
+    if t.choosing != 0 && id == "${t.choosing}" {
+        t.choosing = 0
+        if m.get_view("error") is .Some(e) { t.note("The model stays: ${text_in(e, "message")}") }
+        if m.get_view("result") is .Some(r) { t.options(r) }
+        return
+    }
     if id != "${t.turn}" { return }
     t.turn = 0
-    if m.get_view("error") is .Some(e) { t.note("The agent said: ${text_in(e, "message")}") }
+    if m.get_view("error") is .Some(e) { t.failed = true; t.note("The agent said: ${text_in(e, "message")}") }
     t.sum_up()
     if !t.in_plane { report("done", "") }
 }
@@ -531,18 +635,13 @@ pub fn Talk.on_key(mut t: Talk, key: Press) -> bool needs { All } {
                 if notes.is_empty() { t.note("No release notes could be read") } else { t.card("Changes: ${t.name} ${t.version} and the four releases before it", notes) }
                 return true
             }
-            t.blocks.push(Block { kind: "you", text: words.clone() })
-            t.first_of_turn = t.blocks.len()
-            t.turn = t.request("session/prompt", "{\"sessionId\":${quoted_json(t.session)},\"prompt\":[{\"type\":\"text\",\"text\":${quoted_json(words)}}]}")
-            if !t.in_plane { report("working", words) }
+            t.put(words)
         },
         .Ctrl(b) => {
             if b == 17 { return false }
             if b == 3 {
                 if t.turn == 0 { return false }
-                t.send("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":${quoted_json(t.session)}}}")
-                if !t.asked.is_empty() { t.send("{\"jsonrpc\":\"2.0\",\"id\":${t.asked},\"result\":{\"outcome\":{\"outcome\":\"cancelled\"}}}"); t.asked = "" }
-                t.note("Asked to stop")
+                t.stop()
             }
         },
         _ => {},
@@ -697,10 +796,11 @@ priv fn talk_loop(mut t: Talk, load: str, assistant: bool, tty: std.os.Fd) needs
     let here = std.sys.Fs.resolve(".")?
     if hello is .Some(_) {
         if load.is_empty() {
-            if t.ask_and_wait("session/new", "{\"cwd\":${quoted_json(here)},\"mcpServers\":${mcp_servers(assistant)}}") is .Some(r) { t.session = text_in(r, "sessionId") }
+            if t.ask_and_wait("session/new", "{\"cwd\":${quoted_json(here)},\"mcpServers\":${mcp_servers(assistant)}}") is .Some(r) { t.session = text_in(r, "sessionId"); t.options(r) }
         } else {
             t.session = load.clone()
-            let _ = t.ask_and_wait("session/load", "{\"sessionId\":${quoted_json(load)},\"cwd\":${quoted_json(here)},\"mcpServers\":${mcp_servers(assistant)}}")
+            let loaded = t.ask_and_wait("session/load", "{\"sessionId\":${quoted_json(load)},\"cwd\":${quoted_json(here)},\"mcpServers\":${mcp_servers(assistant)}}")
+            if loaded is .Some(r) { t.options(r) }
         }
     }
     let drawn = ""
@@ -709,6 +809,7 @@ priv fn talk_loop(mut t: Talk, load: str, assistant: bool, tty: std.os.Fd) needs
         let width: u64 = 80
         let got = try std.sys.Tty.winsize(tty)
         if got is .Ok(s) && s.rows > 0 && s.cols > 0 { height = s.rows.to_u64(); width = s.cols.to_u64() }
+        t.obey()
         t.publish()
         let now = t.picture(width, height)
         if now != drawn { std.sys.Stdio.write_out(now)?; drawn = now }

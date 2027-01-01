@@ -124,6 +124,7 @@ priv fn bt_omp_surface(m: BtWinModel, pi: u64, w: f32, h: f32) -> Option<BtOmpSu
         bt_home_present(mut shown, m, pi)
         if m.preferred_motion is .Reduced { shown.pace = 0 }
         shown.context_open = m.panes[pi].omp_context_open && m.cfg.context_line
+        shown.work_open = m.panes[pi].omp_work_open
         if !m.cfg.context_line { shown.context_pct = .None; shown.context = "" }
         layout.collapsed = !focused && !m.cfg.keep_composer_open && layout.count == 0 && layout.rise == 0.0
         shown.focused = focused
@@ -136,6 +137,7 @@ priv fn bt_omp_surface(m: BtWinModel, pi: u64, w: f32, h: f32) -> Option<BtOmpSu
     if bt_omp_chat(m.panes[pi].state.term, m.panes[pi].reports.bar, w, h, .Some(folds), scroll, m.cfg.chat_style, m.preferred_motion is .Reduced) is .Some(chat) {
         let shown = chat
         shown.editor.context_open = m.panes[pi].omp_context_open && m.cfg.context_line
+        shown.editor.work_open = m.panes[pi].omp_work_open
         if !m.cfg.context_line { shown.editor.context_pct = .None; shown.editor.context = "" }
         shown.editor.focused = focused && !shown.busy
         shown.editor.caret_on = m.panes[pi].state.editor_caret()
@@ -155,14 +157,15 @@ priv fn bt_omp_folds_for(m: BtWinModel, pi: u64) -> BtOmpFolds {
     folds
 }
 
-/// The context dialog owns text and paste as well as key events. Dismissing
+/// An open sheet owns text and paste as well as key events. Dismissing
 /// with Enter must never submit the underlying draft.
 priv fn bt_context_key(mut app: BtApp, wi: u64, ev: ui.engine.HostEvent) -> bool {
     if !bt_context_input(ev.kind) { return false }
     let pi = bt_active_index(app, wi) ?? return false
-    if !app.wins[wi].model.panes[pi].omp_context_open { return false }
+    if !app.wins[wi].model.panes[pi].omp_context_open && !app.wins[wi].model.panes[pi].omp_work_open { return false }
     if ev.kind == ui.engine.EV_KEY && (ev.a == ui.engine.HOST_KEY_ESCAPE || ev.a == ui.engine.HOST_KEY_ENTER) {
         app.wins[wi].model.panes[pi].omp_context_open = false
+        app.wins[wi].model.panes[pi].omp_work_open = false
         app.wins[wi].model.dirty = true
     }
     true
@@ -439,6 +442,10 @@ priv fn bt_bar_press(mut app: BtApp, win_id: u64, at: LyPaneRect, x: f32, y: f32
                 bytes.push_str("\x1b[95;1~")
                 bt_send_pty_bytes(mut app, app.wins[wi].model.panes[pi].mux_id, move bytes, mux)
             }
+            app.wins[wi].model.dirty = true
+            return true
+        }
+        if !app.wins[wi].model.panes[pi].omp_context_open && bt_beside_press(surface, dx, dy, mut app.wins[wi].model.panes[pi].omp_work_open, at.rect.w, at.rect.h) {
             app.wins[wi].model.dirty = true
             return true
         }

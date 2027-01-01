@@ -49,7 +49,7 @@ test "clicks and typing in the panel reach desk" {
 }
 
 test "the words of a command stay apart" {
-    assert bt_command_line(["code-agent", "it's $$(touch x)"]) == "exec /bin/sh -c ${desk.quoted(BT_LOGIN)} ${desk.quoted("\"$$0\" \"$$@\"; exec \"$$HSM_LOGIN_SHELL\" -l")} 'code-agent' 'it'\\''s $$(touch x)'"
+    assert bt_command_line(["ompulse", "it's $$(touch x)"]) == "exec /bin/sh -c ${desk.quoted(BT_LOGIN)} ${desk.quoted("\"$$0\" \"$$@\"; exec \"$$HSM_LOGIN_SHELL\" -l")} 'ompulse' 'it'\\''s $$(touch x)'"
 }
 
 test "a panel nobody looks at stops reading, once it has read and what it reads has ended" {

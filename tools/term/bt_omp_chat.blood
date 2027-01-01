@@ -489,11 +489,13 @@ priv fn bt_draw_omp_chat(mut v: ui.View<BtMsg>, pal: ChPalette, chat: BtOmpChat,
                 if chat.busy && !chat.thinking_visible {
                     bt_stream_status(mut v, pal, chat)
                 } else { v.spacer("space", .Fill, .Fill) }
-                if chat.tail > 0 && !chat.editor.events.is_empty() && box.count == 0 { bt_nav_draw(mut v, pal, chat) }
+                // The chip is drawn over the row, with the sheet it opens.
+                if bt_beside_chat_box(chat) is .Some(chip) { v.spacer("work", .Fixed { pt: chip.width }, .Fill) }
+                if bt_nav_shown(chat) { bt_nav_draw(mut v, pal, chat) }
             }
             bt_omp_card_at(mut v, pal, chat.editor, box, 88.0)
         }
-        if chat.tail > 0 && !chat.editor.events.is_empty() && box.count == 0 { bt_track_draw(mut v, pal, chat, w) }
+        if bt_nav_shown(chat) { bt_track_draw(mut v, pal, chat, w) }
         if chat.busy {
             v.col("stop", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: box.left + box.width - BT_CARD_RIGHT - BT_SEND_SIZE, top: box.top + box.rise + 46.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 let face = pal.look.skin.stop
@@ -515,6 +517,7 @@ priv fn bt_draw_omp_chat(mut v: ui.View<BtMsg>, pal: ChPalette, chat: BtOmpChat,
             }
         }
         bt_context_overlay(mut v, pal, chat.editor, box, w, h)
+        bt_beside_overlay(mut v, pal, chat.editor, box, bt_beside_chat_box(chat), w, h)
     }
 }
 

@@ -106,6 +106,17 @@ the pane showing the cards. Enter answers a waiting one, brings a parked one
 back or goes to it. Parked ones stand under what they need, and Backspace
 closes one after asking.
 
+`look cards inspector` lists the agents: chats of `look` and those in terminals,
+each with its task, model, context, cost, tools and subagents. `/` narrows the
+list to the agents that have every word you type, `f` goes through the states
+(needs you, working, failed, idle, all), and `o` through the orders (state,
+recent, name, as found). Enter goes to the agent. On a chat of `look`, `x` stops
+its turn after asking, `r` asks its last question again, and `m` changes the
+model if the agent offers a choice through the protocol's `configOptions`. The
+order waits in a file under the state folder until the chat takes it. Agents in
+a plain terminal take no orders from here, and a chat in the Workplane is not
+listed.
+
 The viewer highlights source files and reads up to 8 MB. What a file or
 its name holds cannot steer the terminal, and showing a change starts no program
 that the repository names, such as an external diff.
@@ -278,7 +289,7 @@ contain ASCII letters, digits, underscores, dots and hyphens and must start
 with a letter, digit or underscore.
 
 With the file `~/.config/look/native-chat`, typing `claude`, `codex`, `copilot`,
-`agy`, `vibe` or `code-agent` alone in a Blood Terminal shell opens this chat.
+`agy`, `vibe` or `ompulse` alone in a Blood Terminal shell opens this chat.
 Palette: Native Chat, Agent Inspector (context, cost, tools and subagents of
 every running chat), Peek What Needs You, and Assistant, a chat whose agent is
 given the terminal itself as an MCP tool (`look mcp`).

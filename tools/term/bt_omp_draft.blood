@@ -78,6 +78,9 @@ priv fn bt_dock_editor(term: vt.Terminal, bar: str, chat: bool) -> Option<BtOmp>
     if (try props.get("voice")) is .Ok(raw) && raw.as_str() is .Some(value) && !value.is_empty() {
         home.voice = std.json.decode<BtLiveCard>(value) ?? BtLiveCard {}
     }
+    if (try props.get("work")) is .Ok(raw) && raw.as_str() is .Some(value) && !value.is_empty() {
+        home.work = std.json.decode<Vec<BtOmpSide>>(value) ?? []
+    }
     if (try props.get("root")) is .Ok(raw) && raw.as_str() is .Some(path) && path.starts_with("/") { home.root = path.clone() }
     if chat {
         for e in term.sink.tsp_editor_events("omp.editor", "input") {

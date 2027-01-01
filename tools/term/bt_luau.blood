@@ -88,9 +88,12 @@ function tern.fs.exists(path) return ask("exists", path) end
 function tern.fs.mkdir(path) ask("mkdir", path) end
 function tern.fs.remove(path) ask("remove", path) end
 local callbacks = {}
+local function toast(_, level, text, detail)
+  print(level .. ": " .. text .. (if detail then " — " .. detail else ""))
+end
 local function window()
   if tern.context == "window" then
-    return { toast = function(_, level, text) print(level .. ": " .. text) end }
+    return { toast = toast }
   end
 end
 local function dispatch(event)
@@ -160,6 +163,65 @@ end
 function tern.block.define(id, def) blocks[id] = def end
 for _, level in { "debug", "info", "warn", "error" } do tern.log[level] = print end
 function tern.command(def) commands[def.id] = def end
+
+-- Window actions are also commands in the terminal. The caller passes a
+-- workspace root followed by paths, never a shell command or plugin code.
+local function action(scope, def)
+  local id = scope .. "." .. def.id
+  tern.command({ id = id, title = def.title, run = function(cx)
+    local root = __args[3] or __env.cwd
+    local paths = {table.unpack(__args, 4)}
+    local item = { root = if root ~= "" then root else nil, selection = paths, path = paths[1] }
+    if scope == "git.line" then
+      item.side, item.from, item.to = paths[2], tonumber(paths[3]), tonumber(paths[4])
+      assert(item.side and item.from and item.to, "expected root path side from to")
+    elseif scope == "git.file" then assert(item.path, "expected root path") end
+    def.run(item, cx)
+  end })
+end
+tern.files = { button = function(def) action("files", def) end }
+tern.git = {
+  button = function(def) action("git", def) end,
+  file_item = function(def) action("git.file", def) end,
+  line_item = function(def) action("git.line", def) end,
+}
+
+-- Keep window registrations inspectable by a host. Rendering chrome and
+-- applying editor overrides are separate from loading or invoking an action.
+local styles, bindings, overrides, hooks, routes, widgets = {}, {}, {}, {}, {}, {}
+function tern.css(scope, source)
+  styles[scope] = (styles[scope] or "") .. source .. "\n"
+end
+function tern.bind(key, id) bindings[key] = id end
+function tern.override(name, fn) overrides[name] = fn end
+function tern.on(name, fn)
+  hooks[name] = hooks[name] or {}
+  table.insert(hooks[name], fn)
+end
+tern.route = {
+  open = function(fn) routes.open = fn end,
+  link = function(fn) routes.link = fn end,
+}
+tern.chrome = {
+  tab_title = function(fn) widgets.tab_title = fn end,
+  status = function(fn) widgets.status = fn end,
+  widget = function(id, def) widgets[id] = def.render end,
+}
+local function inspectWindow()
+  local op, key = __args[2], __args[3]
+  local cx = window()
+  if op == "css" then print(styles[key] or "") return end
+  if op == "bind" then print(bindings[key] or "") return end
+  local input = tern.json.decode(__args[4] or "{}")
+  if op == "event" then
+    for _, fn in hooks[key] or {} do fn(input, cx) end
+    return
+  end
+  local group = if op == "route" then routes elseif op == "chrome" then widgets else nil
+  local fn = group and group[key]
+  assert(fn, "unknown window request")
+  print(tern.json.encode(fn(input, cx)))
+end
 function tern.lens.define(id, def) lenses[id] = def end
 local ui = tern.ui
 function ui.span(t, s) return { t = tostring(t), s = s } end
@@ -185,7 +247,7 @@ function ui.meter(value, label) return node("meter", { value = math.clamp(value,
 function ui.list(items) return node("list", { items = items }) end
 function ui.table(cols, rows) return node("table", { cols = cols, rows = rows }) end
 function ui.overflow(n) return node("overflow", { n = n }) end
-setmetatable(tern, { __index = function(_, name) error("tern." .. name .. " is not available to a Luau program here: see the Blood Terminal Luau API list", 2) end })
+setmetatable(tern, { __index = function(_, name) if name == "carly" then return nil end error("tern." .. name .. " is not available to a Luau program here: see the Blood Terminal Luau API list", 2) end })
 
 local function flat(spans)
   if spans == nil then return "" end
@@ -279,8 +341,9 @@ local function require(path) if path == "tern" then return tern end return __req
 local mountBundle
 local function __finish()
   local kind, id = __args[1], __args[2]
-  local cx = { toast = function(_, level, text) print(level .. ": " .. text) end }
-  if kind == "command" then
+  local cx = { toast = toast }
+  if kind == "window" then inspectWindow()
+  elseif kind == "command" then
     local def = commands[id] or error("there is no command " .. tostring(id))
     def.run(cx)
     for _, event in __events do dispatch(event) end

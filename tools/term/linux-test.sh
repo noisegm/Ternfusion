@@ -10,7 +10,7 @@ export HSM_TERM_WORK=${HSM_TERM_WORK:-$HOME/tw}
 # The full suite drives a real Agent in the native composer. Fail before
 # provisioning the machine if this integration cannot be exercised.
 if [ -z "${1:-}" ]; then
-  export AGENT_BIN=${AGENT_BIN:-$(command -v code-agent || true)}
+  export AGENT_BIN=${AGENT_BIN:-$(command -v ompulse || true)}
   [[ $AGENT_BIN = /* && -x $AGENT_BIN ]] || {
     echo "Set AGENT_BIN to an absolute path to the built Blood agent" >&2
     exit 2

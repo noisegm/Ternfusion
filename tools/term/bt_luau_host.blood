@@ -434,7 +434,7 @@ def main(prelude, ui_code, file, *args):
         args = ['block', id, *rest]
     kind = args[0] if args else ''
     block = kind == 'block'
-    context = 'window' if kind in ('command','list') else 'host'
+    context = 'window' if kind in ('command','list','window') else 'host'
     lines = sys.stdin.read().splitlines() if kind == 'lens' and not sys.stdin.isatty() else []
     service = Path(file).read_text() if not bundle or bundle['service'] else ''
     program = '\n'.join([prelude, ui_code if bundle else '', '__results = {}', '--RESULTS--',

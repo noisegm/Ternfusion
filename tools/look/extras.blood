@@ -153,7 +153,7 @@ priv fn staged_by(root: str, words: str) -> Step needs { Disk } fails { Failed }
     if paths.is_empty() { fail Failed { why: "Nothing is left to stage" } }
     let diff = git(root, ["diff", "--no-ext-diff", "--no-textconv"])?
     let shown: str = if diff.len() > MOST_ASKED { diff[0u64..std.text.floor_char_boundary(diff, MOST_ASKED)].clone() } else { diff }
-    let agent = std.sys.Env.var("CODE_AGENT_BIN") ?? "code-agent"
+    let agent = std.sys.Env.var("CODE_AGENT_BIN") ?? "ompulse"
     let answer = said_by(root, agent, ["ask", "Reply with only the paths, one a line, of the changed files that fit this description: $words\nChanged files:\n${std.text.join(paths, "\n")}\nChanges:\n$shown"], 0)?
     let steps: Vec<Step> = []
     for l in std.text.lines(answer) {

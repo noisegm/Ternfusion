@@ -39,7 +39,7 @@ priv fn bt_update_install(folder: str) -> bool needs { std.sys.Process, std.sys.
     let agent: str = std.path.join(folder, "tools/agent")
     if !(std.sys.Fs.exists(std.path.join(agent, "package.blood")) ?? false) { return true }
     let bin: str = std.path.join(std.sys.Env.var("HOME") ?? "", ".local/bin")
-    bt_update_run(agent, ["blood", "build", "-o", "agent"]) && bt_update_run(agent, ["mkdir", "-p", bin.clone()]) && bt_update_run(agent, ["cp", "agent", std.path.join(bin, "code-agent")])
+    bt_update_run(agent, ["blood", "build", "-o", "agent"]) && bt_update_run(agent, ["mkdir", "-p", bin.clone()]) && bt_update_run(agent, ["cp", "agent", std.path.join(bin, "ompulse")])
 }
 
 /// Asks at the terminal; anything but the word is a no.

@@ -310,3 +310,24 @@ test "screen input uses target key conventions and ignores mouse releases outsid
     assert screen_pointer(ScreenView {}, "\u{1b}[<0;13;20M", cells, pixels, 640) is .None
     assert screen_pointer(ScreenView {}, "\u{1b}[<0;77;5M", cells, pixels, 640) is .None
 }
+
+priv fn agent(name: str, state: str, changed: i64) -> Agent {
+    Agent { key: name.clone(), changed, live: Live { name: name.clone(), state: state.clone() } }
+}
+
+priv fn names(all: Vec<Agent>) -> str {
+    let out = ""
+    for a in all { out.push(a.live.name) }
+    out
+}
+
+test "agents are found by every word and by state, and ordered" {
+    let all: Vec<Agent> = [agent("b", "idle", 1), agent("a", "working", 3), agent("c", "error", 2), agent("d", "needs you", 0)]
+    assert names(picked_agents(all.clone(), Looked {})) == "bacd"
+    assert names(picked_agents(all.clone(), Looked { by: "state" })) == "dcab"
+    assert names(picked_agents(all.clone(), Looked { by: "recent" })) == "acbd"
+    assert names(picked_agents(all.clone(), Looked { by: "name" })) == "abcd"
+    assert names(picked_agents(all.clone(), Looked { state: "failed" })) == "c"
+    assert names(picked_agents(all.clone(), Looked { words: "WORK  a" })) == "a"
+    assert next_state("idle") == "" && next_order("name") == ""
+}

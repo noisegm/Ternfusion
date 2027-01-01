@@ -37,6 +37,7 @@ priv fn extra(mut s: State, mut here: Here, mut kernels: Vec<Kernel>, c: str) ->
     let place = s.pages[last].place.clone()
     let text = s.pages[last].text
     let chosen = match s.chosen() { .Some(r) => r.place.clone(), .None => Place.Nowhere }
+    if place == Place.Cards("inspector") && inspector_key(mut s, mut here, chosen, c) { return true }
     if more_keys(mut s, mut here, c) { return true }
     if place is .Notebook(path) && notebook_key(mut s, here, mut kernels, path, c) { return true }
     match c {
@@ -244,6 +245,7 @@ priv fn sure(mut s: State, here: Here) needs { All } {
     let last = s.pages.len() - 1
     let place = s.pages[last].place.clone()
     match then {
+        "agent-stop" => tell_agent(mut s, about, "stop"),
         "branch" => {
             let got = try delete_branch(here.root, about)
             match got { .Ok(step) => change(mut s, here, step.clone()), .Err(e) => s.said = e.why.clone() }

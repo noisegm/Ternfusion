@@ -103,7 +103,22 @@ if [ "$(uname -s)" = Linux ] && [ -f /usr/local/include/webgpu/wgpu.h ]; then
   (cd "$work" && python3 "$here/linux-ui.py")
 fi
 cd "$work"
+# In the terminal's workspace, keep and look are libraries of bterm.
+# Blood 0.0.26 requires a separate root for each standalone host entry.
+helper_workspace() {
+  local program=$1 dependency=$2 member
+  local part="$work/$program-workspace"
+  mkdir -p "$part"
+  for member in "$program" "$dependency"; do
+    rm -rf "${part:?}/$member"
+    cp -R "$work/$member" "$part/"
+  done
+  printf 'Workspace {\n    toolchain: "0.0.26"\n    members: ["%s", "%s"]\n}\n' "$program" "$dependency" > "$part/workspace.blood"
+  (cd "$part" && "$blood" pkg lock)
+}
 "$blood" pkg lock
+helper_workspace keep vt
+helper_workspace look regex
 if [ "$prepare" = yes ]; then exit 0; fi
 install_omp_fonts() {
   mkdir -p "$1/bterm-fonts"
@@ -111,12 +126,16 @@ install_omp_fonts() {
   cp "$here"/fonts/Geist-*.ttf "$here/fonts/LICENSE.txt" "$1/bterm-fonts/"
 }
 install_omp_fonts "$work"
-if [ "$run_tests" = yes ]; then "$blood" test bterm; "$blood" test keep; "$blood" test look; fi
+if [ "$run_tests" = yes ]; then
+  "$blood" test bterm
+  (cd keep-workspace && "$blood" test keep)
+  (cd look-workspace && "$blood" test look)
+fi
 # A failed build leaves the program of the last one, so that one goes first.
 rm -f "$work/bterm" "$work/keep/keep" "$work/look/look"
 "$blood" build bterm.main -o "$work/bterm"
-"$blood" build keep.main -o "$work/keep/keep"
-"$blood" build look.main -o "$work/look/look"
+(cd keep-workspace && "$blood" build keep.main -o "$work/keep/keep")
+(cd look-workspace && "$blood" build look.main -o "$work/look/look")
 
 if [ "$(uname -s)" = Linux ]; then
   # The terminal looks up both helpers next to its own executable.

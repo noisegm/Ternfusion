@@ -226,7 +226,7 @@ priv fn action_args(kind: str, id: str, what: str, words: str) -> Vec<str> {
 pub fn message_for(root: str) -> str needs { Disk } fails { Failed } {
     let staged = git(root, ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--stat"])?
     if std.text.trim(staged).is_empty() { fail Failed { why: "Nothing is staged" } }
-    let agent = std.sys.Env.var("CODE_AGENT_BIN") ?? "code-agent"
+    let agent = std.sys.Env.var("CODE_AGENT_BIN") ?? "ompulse"
     let said = std.text.trim(said_by(root, agent, ["ask", "Write the commit message for the staged changes. Answer with the message only."], 0)?).clone()
     if said.is_empty() { fail Failed { why: "The agent gave no message" } }
     said

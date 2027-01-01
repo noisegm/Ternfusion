@@ -1,0 +1,173 @@
+namespace bterm
+
+/// What goes on beside a chat: its helpers, the to-do list, messages that wait
+/// and background jobs. The agent sends it with the draft (`omp_work.blood`);
+/// `kind` is agent, todo, queue or job, `state` is running, open, done, failed
+/// or waiting.
+@derive(std.Json)
+pub struct BtOmpSide { pub kind: str = "", pub name: str = "", pub detail: str = "", pub state: str = "", pub ms: u64 = 0 }
+
+priv const BT_BESIDE_ROW: f32 = 28.0
+
+/// "2 agents · To-do 2/5 · 1 queued · 1 job", or how much is over and done.
+priv fn bt_beside_caption(work: Vec<BtOmpSide>) -> str {
+    let agents: u64 = 0
+    let jobs: u64 = 0
+    let queued: u64 = 0
+    let steps: u64 = 0
+    let done: u64 = 0
+    let ended: u64 = 0
+    for x in work {
+        match x.kind {
+            "todo" => if x.state != "failed" { steps += 1; if x.state == "done" { done += 1 } },
+            "queue" => queued += 1,
+            _ => if x.state != "running" { ended += 1 } else if x.kind == "agent" { agents += 1 } else { jobs += 1 },
+        }
+    }
+    let parts: Vec<str> = []
+    if agents > 0 { parts.push(if agents == 1 { "1 agent" } else { "$agents agents" }) }
+    if steps > 0 { parts.push("To-do $done/$steps") }
+    if queued > 0 { parts.push("$queued queued") }
+    if jobs > 0 { parts.push(if jobs == 1 { "1 job" } else { "$jobs jobs" }) }
+    if parts.is_empty() && ended > 0 { parts.push("$ended finished") }
+    std.text.join(parts, " · ")
+}
+
+/// The chip above the draft, its right edge `inset` points in from the box.
+priv fn bt_beside_box(home: BtOmp, box: BtOmpLayout, inset: f32) -> Option<BtContextBox> {
+    let caption = bt_beside_caption(home.work)
+    if caption.is_empty() || box.count > 0 { return .None }
+    let width = std.f32.min(box.width * 0.5, 18.0 + std.text.str_width(caption).to_f32() * 5.2)
+    .Some(BtContextBox { x: box.left + box.width - inset - width, y: box.top - 36.0, width, height: 20.0 })
+}
+
+priv fn bt_beside_chat_box(chat: BtOmpChat) -> Option<BtContextBox> {
+    bt_beside_box(chat.editor, chat.box, if bt_nav_shown(chat) { bt_nav_width(chat) + 20.0 } else { 12.0 })
+}
+
+/// The home view has a wordmark above the draft; a low window has no room.
+priv fn bt_beside_home_box(home: BtOmp, box: BtOmpLayout) -> Option<BtContextBox> {
+    if box.top < 96.0 { .None } else { bt_beside_box(home, box, 12.0) }
+}
+
+/// The rows of the sheet; one with an empty `state` is a heading. Where all
+/// does not fit, what has ended goes first and a last row says how much is left out.
+priv fn bt_beside_rows(work: Vec<BtOmpSide>, room: u64) -> Vec<BtOmpSide> {
+    let kinds: [(str, str)] = [("agent", "Agents"), ("todo", "To-do"), ("queue", "Queued messages"), ("job", "Background jobs")]
+    let heads: u64 = 0
+    for k in kinds { for x in work { if x.kind == k.0 { heads += 1; break } } }
+    let fits = work.len() + heads <= room
+    let left = if fits { work.len() } else { room.saturating_sub(heads + 1) }
+    let going: u64 = 0
+    for x in work { if x.state != "done" && x.state != "failed" { going += 1 } }
+    let ended = left.saturating_sub(going)
+    let rows: Vec<BtOmpSide> = []
+    let named: u64 = 0
+    for k in kinds {
+        let headed = false
+        for x in work {
+            if x.kind != k.0 || named >= left { continue }
+            if x.state == "done" || x.state == "failed" {
+                if ended == 0 { continue }
+                ended -= 1
+            }
+            if !headed { headed = true; rows.push(BtOmpSide { name: k.1.clone() }) }
+            rows.push(x.clone())
+            named += 1
+        }
+    }
+    if named < work.len() { rows.push(BtOmpSide { name: "${work.len() - named} more" }) }
+    rows
+}
+
+priv fn bt_beside_sheet(work: Vec<BtOmpSide>, w: f32, h: f32) -> (BtContextBox, Vec<BtOmpSide>) {
+    let room = std.f32.max(0.0, h - 24.0 - 96.0) / BT_BESIDE_ROW
+    let rows = bt_beside_rows(work, room.to_u64())
+    let width = std.f32.min(720.0, w - 24.0)
+    let height = std.f32.min(h - 24.0, 96.0 + rows.len().to_f32() * BT_BESIDE_ROW)
+    (BtContextBox { x: (w - width) * 0.5, y: (h - height) * 0.5, width, height }, rows)
+}
+
+/// The sheet takes every press while it is open, as the one of the context does.
+priv fn bt_beside_press(surface: BtOmpSurface, x: f32, y: f32, mut open: bool, w: f32, h: f32) -> bool {
+    let (work, chip) = match surface {
+        .Home { home, layout } => (home.work.clone(), bt_beside_home_box(home, layout)),
+        .Chat(chat) => (chat.editor.work.clone(), bt_beside_chat_box(chat)),
+        .Picker(_) => (Vec.new<BtOmpSide>(), Option<BtContextBox>.None),
+    }
+    // The last of it may end while the sheet is open; then there is none.
+    if work.is_empty() { open = false; return false }
+    if open {
+        let (panel, _) = bt_beside_sheet(work, w, h)
+        open = bt_sheet_keeps(panel, x, y)
+        return true
+    }
+    let at = chip ?? return false
+    open = x >= at.x && x < at.x + at.width && y >= at.y && y < at.y + at.height
+    open
+}
+
+priv fn bt_beside_ink(pal: ChPalette, state: str) -> ui.Color {
+    match state {
+        "running" => ch_role(pal, .Accent),
+        "done" => ch_role(pal, .Ok),
+        "failed" => ch_role(pal, .Bad),
+        "waiting" => ch_role(pal, .Warn),
+        _ => ch_role(pal, .T3),
+    }
+}
+
+/// The word at the end of a row: how long it goes on, or how it stands.
+priv fn bt_beside_word(x: BtOmpSide) -> str {
+    match x.state {
+        "running" => if x.ms >= 60_000 { "${x.ms / 60_000}m ${x.ms % 60_000 / 1000}s" } else if x.ms > 0 { "${x.ms / 1000}s" } else { "now" },
+        "open" => "",
+        "failed" => if x.kind == "todo" { "dropped" } else { "failed" },
+        _ => x.state.clone(),
+    }
+}
+
+priv fn bt_beside_overlay(mut v: ui.View<BtMsg>, pal: ChPalette, home: BtOmp, box: BtOmpLayout, chip: Option<BtContextBox>, w: f32, h: f32) {
+    if home.work.is_empty() { return }
+    let muted = ch_role(pal, .T3)
+    let caption = bt_beside_caption(home.work)
+    if chip is .Some(at) {
+        v.col("side", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let bg = v.style(ui.Style { radius: 7.0, bg: .Some(ch_fill(pal, 0.20, 0.06)), hover_bg: .Some(ch_fill(pal, 0.26, 0.12)), transition: .Curve(ui.motion.LEAD.enter), clip_children: true })
+            v.row("chip", ui.Box { w: .Fixed { pt: at.width }, h: .Fixed { pt: at.height }, align: .Center, justify: .Center, pad: ui.Insets.xy(8.0, 0.0), style: bg }) { mut v =>
+                bt_omp_button(mut v, .Content)
+                v.describe(bt_omp_expansion(home.work_open), "Work beside this chat · $caption")
+                let ink = if v.hover_within(v.scope_id()) || home.work_open { ch_ink(pal) } else { muted }
+                v.text("label", caption, bt_omp_text(mut v, ink, 11.0, ui.FACE_MEDIUM))
+            }
+        }
+    }
+    if !home.work_open { return }
+    let (panel, rows) = bt_beside_sheet(home.work, w, h)
+    bt_sheet(mut v, pal, "side_detail", panel, "Work beside this chat", "Close the list of work") { mut v =>
+        for i in 0u64..rows.len() {
+            let x = rows[i]
+            v.row_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: BT_BESIDE_ROW }, pad: ui.Insets.xy(8.0, 0.0), gap: 8.0, align: .Center }) { mut v =>
+                if x.state.is_empty() {
+                    v.text("head", x.name, ch_text_style(mut v, muted, 11.0, ui.FACE_SEMIBOLD))
+                } else {
+                    let word = bt_beside_word(x)
+                    v.describe(0u8, "${x.name} ${x.detail} $word")
+                    v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: v.style(ui.Style { bg: .Some(bt_beside_ink(pal, x.state)), radius: 3.5 }) })
+                    // A step and a message are sentences; the others have a short name and say what they do.
+                    let long = x.kind == "todo" || x.kind == "queue"
+                    let name = ch_text_style(mut v, if x.state == "done" { muted } else { ch_ink(pal) }, 12.0, ui.FACE_REGULAR)
+                    let about = ch_text_style(mut v, muted, 12.0, ui.FACE_REGULAR)
+                    if long {
+                        v.text_box("name", x.name, .Fill, .Hug, name)
+                        if !x.detail.is_empty() { v.text("detail", x.detail, about) }
+                    } else {
+                        v.text("name", x.name, name)
+                        v.text_box("detail", x.detail, .Fill, .Hug, about)
+                    }
+                    if !word.is_empty() { v.text("state", word, ch_text_style(mut v, muted, 12.0, ui.FACE_MEDIUM)) }
+                }
+            }
+        }
+    }
+}

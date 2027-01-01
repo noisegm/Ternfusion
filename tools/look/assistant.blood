@@ -15,7 +15,7 @@ priv fn agent_home() -> str needs { std.sys.Env } {
     std.sys.Env.var("AGENT_CONFIG") ?? std.path.join(std.sys.Env.var("XDG_CONFIG_HOME") ?? std.path.join(std.sys.Env.var("HOME") ?? "", ".config"), "agent")
 }
 
-priv fn agent_program() -> str needs { std.sys.Env } { std.sys.Env.var("CODE_AGENT_BIN") ?? "code-agent" }
+priv fn agent_program() -> str needs { std.sys.Env } { std.sys.Env.var("CODE_AGENT_BIN") ?? "ompulse" }
 
 priv fn sides() -> Vec<Side> needs { Disk } {
     let text = std.sys.Fs.read_text(std.path.join(agent_home(), "schedule-window.json")) ?? "[]"
