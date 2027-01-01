@@ -96,6 +96,7 @@ priv fn serve(name: str, words: [str], door: std.os.Fd) -> bool needs { Keep, pt
             _ => { leave(guest); guest = -1i32 },
         }
     }
+    if guest >= 0i32 { room_for_output(guest) }
     let env: Vec<(str, str)> = [("KEEP_NAME", name.clone())]
     if (std.sys.Env.var("TERM_PROGRAM") ?? "") == "BloodTerminal" {
         // Pane numbers change on moves and restores. The keeper's name does not.
@@ -191,6 +192,7 @@ priv fn serve(name: str, words: [str], door: std.os.Fd) -> bool needs { Keep, pt
             match frame {
                 .Some(f) if f.kind == ATTACH => {
                     if guest >= 0i32 { let _ = send(guest, TAKEN, []); leave(guest) }
+                    room_for_output(who)
                     resize(p, mut screen, size_of(f.body.view_of()))
                     let _ = send(who, OUTPUT, std.bytes.of_str(picture(mut screen, seen)).view_of())
                     box = first
@@ -268,6 +270,15 @@ priv fn serve(name: str, words: [str], door: std.os.Fd) -> bool needs { Keep, pt
 }
 
 priv fn seen_words(words: [str]) -> Vec<str> { let out: Vec<str> = []; for w in words { out.push(w.clone()) }; out }
+
+/// Let the reader get several frames behind without stopping the program.
+/// Leave the system default in place if the requested socket size is unavailable.
+priv fn room_for_output(raw: i32) needs { std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return }
+    let fd = std.os.from_raw(raw)
+    let _ = try std.os.set_option(fd, std.os.SOL_SOCKET, std.os.SO_SNDBUF, 262_144i32)
+    let _ = std.os.into_raw(move fd)
+}
 
 /// Makes reading and writing `fd` come back at once when there is nothing to do.
 priv fn never_wait(fd: i32) -> bool needs { std.sys.Net, std.os.Libc } {
