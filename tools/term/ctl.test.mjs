@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   statSync,
   renameSync,
   rmSync,
@@ -46,6 +47,8 @@ async function until(what, says, ms = 10_000) {
 function machine(t) {
   // Socket paths are short on macOS, so BT_TEST_TMP has to be a short path too.
   const root = mkdtempSync(path.join(process.env.BT_TEST_TMP ?? "/tmp", "bt-"));
+  // File previews and new tabs can start zsh, which prompts on a first launch.
+  writeFileSync(path.join(root, ".zshrc"), "");
   const env = {
     HOME: root,
     PATH: process.env.PATH,
@@ -1300,7 +1303,6 @@ test(
   { skip },
   async (t) => {
     const m = machine(t);
-    writeFileSync(path.join(m.root, ".zshrc"), "");
     await m.start();
     await run(m, "1.1", "printf '\\033]2;mytitle\\007'; echo set", "\nset");
     const two = m.ok("split", "@focused", "down", "--", "sleep", "641");
@@ -1392,8 +1394,6 @@ test("a pane is captured, and sent keys, text, a paste and the mouse", { skip },
 
 test("sessions, tabs and splits are launched, and waited for", { skip }, async (t) => {
   const m = machine(t);
-  // Without one, zsh on a new machine stops to ask how to write it.
-  writeFileSync(path.join(m.root, ".zshrc"), "");
   await m.start();
   await shows(m, "1.1", "$");
   const script = (line) => ["--", "sh", "-c", line];
@@ -3604,22 +3604,27 @@ test(
   },
 );
 
-test(
+function ompInput(m, id) {
+  const row = m.ctl("tsp", id, "state", "input");
+  return row.status === 0 ? JSON.parse(row.stdout) : {};
+}
+
+function ompEditors(name, run) {
+  const options = { skip: skip || (!process.env.AGENT_BIN && "set AGENT_BIN to the Blood agent") };
+  test(name, options, (t) => run(t, false));
+  test(name + " (native TSP)", options, (t) => run(t, true));
+}
+
+ompEditors(
   "Blood omp home accepts a real command row and Escape preserves the draft",
-  {
-    skip: skip || (!process.env.AGENT_BIN && "set AGENT_BIN to the Blood agent"),
-  },
-  async (t) => {
+  async (t, native) => {
     const m = machine(t);
-    // An empty home can trigger zsh-newuser-install before the tab command.
-    writeFileSync(path.join(m.root, ".zshrc"), "# isolated test shell\n");
     await m.start(["--cols", "110", "--rows", "36"]);
     const id = m.ok(
       "new-tab",
       "--",
       "/usr/bin/env",
-      // Exercise the PTY editor that ctl view reads, including its inline drafts.
-      "TERN_TSP=0",
+      ...(native ? [] : ["TERN_TSP=0"]),
       "AGENT_INSIDE=1",
       process.env.AGENT_BIN,
       "chat",
@@ -3629,18 +3634,31 @@ test(
       "demo",
     );
     const view = () => m.ok("view", id);
+    const input = () => ompInput(m, id);
     await until(
-      () => view().includes("╭─ omp · Blood") && m.ok("bar", id).includes("model demo"),
+      () => (native ? input().sendable : view().includes("╭─ omp · Blood")) &&
+        m.ok("bar", id).includes("model demo"),
       "the first prompt",
       30000,
     );
     m.ok("type", id, "/");
-    await until(() => view().includes("Switch the model"), "live completions");
+    await until(() => native ? input().text === "/" : view().includes("Switch the model"), "live completions");
     const { x, y, w, h } = m.pane(id);
     // The first visible command is 64 points down from the top of the card.
     m.ok("click", String(Math.round(x + w / 2)), String(Math.round(y + h / 2 - 6)));
-    await until(() => view().includes("› /model"), "command picked without submission");
+    await until(
+      () => native ? input().text === "/model " : view().includes("› /model"),
+      "command picked without submission",
+    );
     m.ok("send", id, "keys", "escape");
+    if (native) {
+      // A lone Escape settles on the 200 ms input timeout. Earlier bytes form an Alt chord.
+      await sleep(350);
+      assert.equal(input().text, "/model ");
+      m.ok("type", id, "demo");
+      await until(() => input().text === "/model demo", "editing the same draft after Escape");
+      return;
+    }
     await until(
       () => view().includes("╭─ Agent") && view().includes("› /model"),
       "inline editing of the same draft",
@@ -3648,13 +3666,10 @@ test(
   },
 );
 
-test(
+ompEditors(
   "Blood omp model click preserves an unsent draft after a streamed reply",
-  { skip: skip || (!process.env.AGENT_BIN && "set AGENT_BIN to the Blood agent") },
-  async (t) => {
+  async (t, native) => {
     const m = machine(t);
-    // An empty home can trigger zsh-newuser-install before the tab command.
-    writeFileSync(path.join(m.root, ".zshrc"), "# isolated test shell\n");
     let turns = 0;
     const server = createServer((req, res) => {
       req.resume();
@@ -3672,15 +3687,24 @@ test(
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => server.close());
     const url = `http://127.0.0.1:${server.address().port}/v1`;
+    const state = path.join(m.root, "agent-state");
+    const transcript = () => {
+      if (!existsSync(state)) return "";
+      for (const name of readdirSync(state)) {
+        const file = path.join(state, name, "turns.jsonl");
+        if (existsSync(file)) return readFileSync(file, "utf8");
+      }
+      return "";
+    };
     const config = { providers: { studio: { url, models: ["small", "large"] } } };
     await m.start(["--cols", "110", "--rows", "36"]);
     const id = m.ok(
       "new-tab",
       "--",
       "/usr/bin/env",
-      // Exercise the PTY editor that ctl view reads, including its inline drafts.
-      "TERN_TSP=0",
+      ...(native ? [] : ["TERN_TSP=0"]),
       "AGENT_INSIDE=1",
+      "AGENT_STATE=" + state,
       "AGENT_OVERLAY=" + JSON.stringify(config),
       process.env.AGENT_BIN,
       "chat",
@@ -3688,14 +3712,18 @@ test(
       "studio/small",
     );
     const view = () => m.ok("view", id);
-    await until(() => view().includes("╭─ omp · Blood"), "first editor", 30000);
+    const input = () => ompInput(m, id);
+    await until(() => native ? input().sendable : view().includes("╭─ omp · Blood"), "first editor", 30000);
     m.ok("type", id, "What passed?", "--enter");
     await until(
-      () => view().includes("╭─ omp · Chat") && view().includes("Focused tests passed."),
+      () => native
+        ? input().sendable && transcript().includes("Focused tests passed.")
+        : view().includes("╭─ omp · Chat") && view().includes("Focused tests passed."),
       "reply",
     );
     m.ok("type", id, "leave this unsent");
-    await until(() => view().includes("leave this unsent"), "draft");
+    const hasDraft = () => native ? input().text === "leave this unsent" : view().includes("leave this unsent");
+    await until(hasDraft, "draft");
     const { x, y, w, h } = m.pane(id);
     m.ok(
       "click",
@@ -3708,10 +3736,11 @@ test(
     );
     m.ok("type", id, "studio/large", "--enter");
     await until(
-      () => m.ok("bar", id).includes("model studio/large") && view().includes("leave this unsent"),
+      () => m.ok("bar", id).includes("model studio/large") && hasDraft(),
       "new model",
     );
     assert.equal(view().split("leave this unsent").length, 2);
+    assert.ok(!transcript().includes("leave this unsent"), "the draft stayed out of the transcript");
     assert.equal(turns, 1);
   },
 );
@@ -3721,7 +3750,6 @@ test(
   { skip: skip || (!process.env.AGENT_BIN && "set AGENT_BIN to the Blood agent") },
   async (t) => {
     const m = machine(t);
-    writeFileSync(path.join(m.root, ".zshrc"), "# isolated test shell\n");
     await m.start(["--cols", "110", "--rows", "36"]);
     const id = m.ok(
       "new-tab",
@@ -3735,10 +3763,7 @@ test(
       "--model",
       "demo",
     );
-    const input = () => {
-      const row = m.ctl("tsp", id, "state", "input");
-      return row.status === 0 ? JSON.parse(row.stdout) : {};
-    };
+    const input = () => ompInput(m, id);
     await until(() => input().sendable, "native editor", 30000);
     m.ok("tsp", id, "edit", "input", "0", "0", "a🙂z");
     await until(() => input().text === "a🙂z", "native draft");
@@ -5159,9 +5184,12 @@ printf '\\033]133;D;0\\007'
     );
     for (const width of ["540", "1100"]) {
       m.ok("size", width, "640");
-      await until(() => lines().includes("row-5") && lines().includes("row-197"), "resized fold");
-      assert.equal(lines().lastIndexOf("row-197"), lines().lastIndexOf("row-5") + 1);
-      assert.doesNotMatch(m.ok("view"), /0000000/);
+      const resized = await until(() => {
+        const rows = lines();
+        const last = rows.lastIndexOf("row-5");
+        return last >= 0 && rows.lastIndexOf("row-197") === last + 1 && rows;
+      }, "resized fold");
+      assert.doesNotMatch(resized.join("\n"), /0000000/);
     }
   },
 );
