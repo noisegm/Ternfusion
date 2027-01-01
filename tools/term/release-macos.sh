@@ -45,7 +45,8 @@ ditto "$source_app" "$app"
 
 # Sign the nested code first. Signing the outer bundle covers its main executable.
 sign=(codesign --force --sign "$identity" --options runtime --timestamp)
-for helper in keep look; do
+for helper in keep look bterm-limits luau blood-render blood-lua blood-dialog; do
+  [[ -x "$app/Contents/MacOS/$helper" ]] || continue
   "${sign[@]}" --identifier "dev.hsm.$helper" "$app/Contents/MacOS/$helper"
 done
 "${sign[@]}" --identifier dev.hsm.blood-terminal "$app"

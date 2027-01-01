@@ -146,6 +146,19 @@ test("release signs nested helpers first, submits once and ships only the verifi
   assert.equal(readFileSync(join(source, "Contents/MacOS/keep"), "utf8"), "adhoc");
 });
 
+test("release signs packaged limits and live helpers before the app", (t) => {
+  const { run, source } = fixture(t);
+  const helpers = ["bterm-limits", "luau", "blood-render", "blood-lua", "blood-dialog"];
+  for (const name of helpers)
+    writeFileSync(join(source, "Contents/MacOS", name), "adhoc", { mode: 0o755 });
+  const { status, stderr, calls } = run();
+  assert.equal(status, 0, stderr);
+  const ids = calls
+    .filter(([tool, mode]) => tool === "codesign" && mode === "--force")
+    .map((args) => args.at(-2));
+  assert.deepEqual(ids, ["keep", "look", ...helpers, "blood-terminal"].map((h) => "dev.hsm." + h));
+});
+
 test("release requires an explicit Developer ID, keychain profile, macOS and both helpers", (t) => {
   const { run, source } = fixture(t);
   for (const args of [

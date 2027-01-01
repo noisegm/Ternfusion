@@ -23,6 +23,8 @@ BLOOD_SRC="$PWD/.deps/blood" bash build.sh
 
 On macOS, open `tools/term/build/Blood Terminal.app`. On Linux, run `tools/term/build/app/bterm`. The build keeps the `bterm`, `look` and `keep` executable names so session discovery works. To use an agent, put [ompulse](https://github.com/noisegm/ompulse)'s `out` directory on your PATH before starting the terminal, then run `ompulse chat`.
 
+For the macOS `bterm ctl lua`, `canvas` and `browser draw` commands, [build the Luau helpers](tools/term/native/live/README.md) first. Keep `BLOOD_LIVE_BIN` exported when running `bash build.sh`. The app bundles the bridge, interpreters and renderers and signs the executables. The terminal builds without these optional commands when no helper directory is supplied.
+
 If macOS rejects the signature with “resource fork, Finder information, or similar detritus not allowed”, a synced folder may have tagged the app during the build. Use a fresh local build directory outside that folder.
 
 ```sh

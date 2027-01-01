@@ -177,6 +177,22 @@ cp "$work/look/look" "$app/Contents/MacOS/look"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 cp "$work/term/LICENSE" "$app/Contents/Resources/LICENSE"
 install_omp_fonts "$app/Contents/Resources"
+# Accept the same prebuilt Luau helpers as the Blood Chat packager.
+live=${BLOOD_LIVE_BIN:-"$here/native/live/bin"}
+if [[ -n ${BLOOD_LIVE_BIN:-} || -x "$live/blood-lua" ]]; then
+  resources="$app/Contents/Resources/live"
+  mkdir -p "$resources"
+  cp "$here/native/live/"{bridge.py,panels.py,window_data.py,canvas.py,window.luau,schedule.py,check.luau,reminder.swift} "$resources/"
+  cp "$live/"{Luau-LICENSE.txt,Lua-LICENSE.txt} "$resources/"
+  for helper in luau blood-render blood-lua; do
+    install -m 755 "$live/$helper" "$app/Contents/MacOS/$helper"
+    codesign --force --sign - --identifier "dev.hsm.$helper" "$app/Contents/MacOS/$helper"
+  done
+  clang -fobjc-arc -Wno-deprecated-declarations -framework AppKit "$here/native/live/dialog.m" -o "$app/Contents/MacOS/blood-dialog"
+  codesign --force --sign - --identifier dev.hsm.blood-dialog "$app/Contents/MacOS/blood-dialog"
+else
+  echo "Live Lua and canvas commands need Luau helpers. See tools/term/native/live/README.md." >&2
+fi
 codesign --force --sign - --identifier dev.hsm.keep "$app/Contents/MacOS/keep"
 codesign --force --sign - --identifier dev.hsm.look "$app/Contents/MacOS/look"
 codesign --force --sign - --identifier dev.hsm.blood-terminal "$app"
