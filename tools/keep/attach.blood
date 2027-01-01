@@ -58,6 +58,12 @@ priv fn size_now(tty: std.os.Fd) -> [u8; 4] needs { std.sys.Tty } {
 priv fn show(line: i32, tty: std.os.Fd) -> u8 needs { Keep, std.sys.Stdio, std.sys.Tty } fails { Failed, std.sys.IoError } {
     let changed = bell(WINDOW_CHANGED)?
     let size = size_now(tty)
+    // Match the keeper's burst allowance only on attached streams.
+    if std.os.target() is .MacOs {
+        let fd = std.os.from_raw(line)
+        let _ = try std.os.set_option(fd, std.os.SOL_SOCKET, std.os.SO_RCVBUF, 262_144i32)
+        let _ = std.os.into_raw(move fd)
+    }
     let _ = send(line, ATTACH, size[0..4])
     let box = Inbox {}
     while true {

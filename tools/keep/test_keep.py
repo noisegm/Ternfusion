@@ -208,6 +208,20 @@ class Keep(unittest.TestCase):
                 self.assertEqual(client.returncode, 0, err)
                 self.assertEqual(out, b"x" * 25 + b"\n")
 
+    def test_plain_output_larger_than_socket_buffers_survives_reattach(self):
+        script = 'awk \'BEGIN { for(i=0; i<24000; i++) printf "row-%06d sample terminal text 0123456789\\n", i }\'; echo burst-done; read x; echo got "$x"'
+        w = Window(self.home, "burst", "/bin/sh", "-c", script)
+        stream = w.until("burst-done", seconds=40).replace(b"\r", b"")
+        expected = b"".join(b"row-%06d sample terminal text 0123456789\n" % i for i in range(24000))
+        self.assertIn(expected, stream)
+        w.shut()
+        self.wait_for(lambda: [a["attached"] for a in self.list()] == [False])
+        w = Window(self.home, "burst")
+        w.until("burst-done")
+        w.type("after\n")
+        w.until("got after")
+        self.assertEqual(w.code(), 0)
+
     def test_a_short_program_shows_all_it_said_and_its_code(self):
         w = Window(self.home, "a", "/bin/sh", "-c", "echo quick; exit 3")
         w.until("quick")

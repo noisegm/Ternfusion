@@ -179,6 +179,11 @@ test "Blood renderer keeps Carly taps separate from agent chat and ordinary typi
     bt_expire_tap(mut extra, 300u64, tap, km)
     let .Done(ask) = bt_sequence_step(km.sequences.view_of(), extra.pending.view_of(), tap) else { assert false; return }
     assert ask == entries[3].action
+    let m = cht_model()
+    m.palette_entries = entries.clone()
+    assert !bt_palette_results(m, "Carly", 0u64).is_empty()
+    assert bt_palette_results(m, BT_ASKING, 0u64).is_empty()
+    assert bt_palette_results(m, "${BT_ASKING}Carly", 0u64).is_empty()
     assert palette_empty_label(BT_ASKING).contains("question")
     assert palette_empty_label("unmatched text").contains("No matches")
     extra.tap_deadline_ns = 500

@@ -36,7 +36,7 @@ priv fn bt_asked_query(m: BtWinModel) -> Option<str> {
 }
 
 priv fn bt_set_query(mut win: BtWin, query: str) {
-    win.model.palette_filtered = km_filter_palette(win.model.palette_entries.view_of(), query)
+    win.model.palette_filtered = bt_palette_results(win.model, query, win.model.palette_scope)
     win.model.overlay = BtOverlay.Palette { query: query.clone(), selected: 0u64 }
     win.model.dirty = true
 }

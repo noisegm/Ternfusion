@@ -79,7 +79,7 @@ index 70fc8f3..2a44076 100644
          show_version,
          error,
 diff --git a/chrome.blood b/chrome.blood
-index 5e60141..9810682 100644
+index 5e60141..889f8e5 100644
 --- a/chrome.blood
 +++ b/chrome.blood
 @@ -3,9 +3,10 @@
@@ -1351,7 +1351,7 @@ index 5e60141..9810682 100644
  }
 
  /// Picks the rows to draw for a list with `room` points of height, filling up from the selected
-@@ -1599,26 +2089,122 @@ priv fn palette_window(
+@@ -1599,26 +2089,124 @@ priv fn palette_window(
  }
  
  priv fn palette_row_style(pal: ChPalette, selection: RowSelection) -> ui.Style {
@@ -1427,8 +1427,10 @@ index 5e60141..9810682 100644
 +/// Keep each entry's original catalog index, so a narrowed result still
 +/// activates the right pane, saved session or theme.
 +priv fn bt_palette_results(m: BtWinModel, query: str, scope: u64) -> Vec<u64> {
-+    let hits = km_filter_palette(m.palette_entries.view_of(), query)
 +    let out: Vec<u64> = []
++    // A prompt is collecting an argument for the action already chosen.
++    if bt_palette_prompt(query) { return out }
++    let hits = km_filter_palette(m.palette_entries.view_of(), query)
 +    if m.host_picker && scope == 5 {
 +        for i in hits { if m.palette_entries[i].category == "Hosts" || m.palette_entries[i].category == "Add" { out.push(i) } }
 +        return out
@@ -1492,7 +1494,7 @@ index 5e60141..9810682 100644
      }
  }
  
-@@ -1628,7 +2214,7 @@ priv fn draw_palette_header(mut v: ui.View<BtMsg>, pal: ChPalette, category: str
+@@ -1628,7 +2216,7 @@ priv fn draw_palette_header(mut v: ui.View<BtMsg>, pal: ChPalette, category: str
          h: .Fixed { pt: gap + PALETTE_HEADER_HEIGHT_PT }, align: .Center,
          pad: ui.Insets { left: 12.0, top: gap, right: 12.0, bottom: 0.0 },
      }) { mut v =>
@@ -1501,7 +1503,7 @@ index 5e60141..9810682 100644
      }
  }
  
-@@ -1640,26 +2226,52 @@ priv fn ch_palette_row(
+@@ -1640,26 +2228,52 @@ priv fn ch_palette_row(
      rows: PaletteWindow,
      width: f32,
      is_mac: bool,
@@ -1564,7 +1566,7 @@ index 5e60141..9810682 100644
          } else {
              v.text_box("title", entry.title, .Fill, .Hug, title_st)
          }
-@@ -1668,19 +2280,38 @@ priv fn ch_palette_row(
+@@ -1668,19 +2282,38 @@ priv fn ch_palette_row(
              v.text("cat", entry.category, ch_text_style(mut v, category_ink, 11.5, ui.FACE_REGULAR))
          }
          if !entry.shortcut.is_empty() && ((is_mac && width >= 310.0) || width >= 380.0) {
@@ -1608,7 +1610,7 @@ index 5e60141..9810682 100644
          }
          v.row("field", ui.Box {
              gap: if query.is_empty() { 4.0 } else { 2.0 },
-@@ -1688,42 +2319,61 @@ priv fn ch_palette_search(mut v: ui.View<BtMsg>, pal: ChPalette, query: str, car
+@@ -1688,42 +2321,61 @@ priv fn ch_palette_search(mut v: ui.View<BtMsg>, pal: ChPalette, query: str, car
              style: v.style(ui.Style { clip_children: true }),
          }) { mut v =>
              if query.is_empty() {
@@ -1683,7 +1685,7 @@ index 5e60141..9810682 100644
      let clean = ui.tokens.fit(ch_sanitize_title_bounded(query, 512u64), 32u64, .Right)
      if clean.is_empty() { "No matching commands" } else { "No matches for “${clean}”" }
  }
-@@ -1735,16 +2385,17 @@ priv fn bt_draw_palette(
+@@ -1735,16 +2387,17 @@ priv fn bt_draw_palette(
      selected: u64,
      mut v: ui.View<BtMsg>,
  ) {
@@ -1707,7 +1709,7 @@ index 5e60141..9810682 100644
      let entries: [BtPaletteEntry] = m.palette_entries.view_of()
      let filtered: [u64] = m.palette_filtered.view_of()
      let grouping: PaletteGrouping = if query.is_empty() { .Grouped } else { .Flat }
-@@ -1753,27 +2404,35 @@ priv fn bt_draw_palette(
+@@ -1753,27 +2406,35 @@ priv fn bt_draw_palette(
      let list_h: f32 = if shown_count == 0u64 {
          std.f32.min(PALETTE_EMPTY_HEIGHT_PT, room + 2.0 * PALETTE_LIST_PADDING_PT)
      } else {
@@ -1751,7 +1753,7 @@ index 5e60141..9810682 100644
                      v.col("pal_list", ui.Box {
                          h: .Fixed { pt: list_h }, pad: ui.Insets.all(PALETTE_LIST_PADDING_PT),
                          style: v.style(ui.Style { clip_children: true }),
-@@ -1792,13 +2451,13 @@ priv fn bt_draw_palette(
+@@ -1792,13 +2453,13 @@ priv fn bt_draw_palette(
                                          let gap: f32 = if i == rows.start { 0.0 } else { PALETTE_SECTION_GAP_PT }
                                          draw_palette_header(mut v, pal, entries[ei].category, i, gap)
                                      }
@@ -1768,7 +1770,7 @@ index 5e60141..9810682 100644
                  }
              }
          }
-@@ -1807,13 +2466,13 @@ priv fn bt_draw_palette(
+@@ -1807,13 +2468,13 @@ priv fn bt_draw_palette(
 
  priv fn ch_section_label(mut v: ui.View<BtMsg>, pal: ChPalette, title: str) {
      v.text_box("section", title, .Fill, .Fixed { pt: 16.0 },
@@ -1784,7 +1786,7 @@ index 5e60141..9810682 100644
              border: .Some(ch_line(pal, if pal.is_dark { 0.15 } else { 0.09 })), border_w: 0.5,
              corners: .Squircle, radius: 14.0, clip_children: true,
          }),
-@@ -1835,11 +2494,11 @@ priv fn ch_row_box(sub: str = "") -> ui.Box {
+@@ -1835,11 +2496,11 @@ priv fn ch_row_box(sub: str = "") -> ui.Box {
  priv fn ch_row_labels(mut v: ui.View<BtMsg>, pal: ChPalette, label: str, sub: str) {
      v.col("labels", ui.Box.col(3.0)) { mut v =>
          v.text_box("label", label, .Fill, .Hug, v.style(ui.Style {
@@ -1798,7 +1800,7 @@ index 5e60141..9810682 100644
              }))
          }
      }
-@@ -1853,7 +2512,7 @@ priv fn ch_settings_toggle(
+@@ -1853,7 +2514,7 @@ priv fn ch_settings_toggle(
      pal: ChPalette,
      label: str,
      on: bool,
@@ -1807,7 +1809,7 @@ index 5e60141..9810682 100644
  ) {
      v.stack(key, ui.Box { h: .Fixed { pt: 44.0 } }) { mut v =>
          let owner = v.scope_id().child("action")
-@@ -1864,14 +2523,14 @@ priv fn ch_settings_toggle(
+@@ -1864,14 +2525,14 @@ priv fn ch_settings_toggle(
              text_trim: .Cap,
              pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 70.0, bottom: 0.0 },
          })
@@ -1824,7 +1826,7 @@ index 5e60141..9810682 100644
              } else if pal.is_dark {
                  ch_white(0.06)
              } else {
-@@ -1904,8 +2563,8 @@ priv fn ch_settings_stepper(
+@@ -1904,8 +2565,8 @@ priv fn ch_settings_stepper(
      pal: ChPalette,
      label: str,
      value: str,
@@ -1835,7 +1837,7 @@ index 5e60141..9810682 100644
      sub: str = "",
  ) {
      let pill = convex_pill_style(pal, ch_panel(pal))
-@@ -1925,19 +2584,19 @@ priv fn ch_settings_stepper(
+@@ -1925,19 +2586,19 @@ priv fn ch_settings_stepper(
              w: .Fixed { pt: 124.0 }, h: .Fixed { pt: 28.0 }, align: .Center,
              pad: ui.Insets.all(TRACK_PADDING_PT), style: v.style(concave_track_style(pal, sheet_well(pal))),
          }) { mut v =>
@@ -1859,7 +1861,7 @@ index 5e60141..9810682 100644
          style: v.style(concave_track_style(pal, sheet_well(pal))),
      }
  }
-@@ -1950,13 +2609,14 @@ priv fn ch_segment_style(
+@@ -1950,13 +2611,14 @@ priv fn ch_segment_style(
      squircle_radius: Option<f32> = .None,
  ) -> ui.StyleId {
      let face: ui.Style = match selection {
@@ -1876,7 +1878,7 @@ index 5e60141..9810682 100644
          color: .Some(if selection == .Selected { ch_ink(pal) } else { ch_quiet(pal) }),
          hover_color: .Some(ch_ink(pal)),
          pad: ui.Insets.zero(), text_trim: .Cap,
-@@ -1990,12 +2650,14 @@ priv fn ch_settings_cycle(
+@@ -1990,12 +2652,14 @@ priv fn ch_settings_cycle(
      label: str,
      current: str,
      next: str,
@@ -1893,7 +1895,7 @@ index 5e60141..9810682 100644
              v.row("current", ui.Box {
                  h: .Fill, align: .Center, justify: .Center, style: ch_segment_style(mut v, pal, .Selected),
              }) { mut v =>
-@@ -2005,7 +2667,7 @@ priv fn ch_settings_cycle(
+@@ -2005,7 +2669,7 @@ priv fn ch_settings_cycle(
                  h: .Fill, align: .Center, justify: .Center, gap: 5.0,
                  style: ch_segment_style(mut v, pal, .Idle),
              }) { mut v =>
@@ -1902,7 +1904,7 @@ index 5e60141..9810682 100644
                  v.describe(0u8, "${label}: ${current}. Change to ${next}")
                  ch_symbol(mut v, "arrow.right", 12.0, 10.0, ch_quiet(pal))
                  v.text("value", next, ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_MEDIUM))
-@@ -2067,18 +2729,16 @@ priv fn ch_settings_presets(m: BtWinModel, pal: ChPalette, kind: ChPreset, mut v
+@@ -2067,18 +2731,16 @@ priv fn ch_settings_presets(m: BtWinModel, pal: ChPalette, kind: ChPreset, mut v
      }
  }
  
@@ -1925,7 +1927,7 @@ index 5e60141..9810682 100644
      appearance: ui.tokens.Theme,
      width: f32,
  ) {
-@@ -2087,64 +2747,48 @@ priv fn ch_theme_preview(
+@@ -2087,64 +2749,48 @@ priv fn ch_theme_preview(
          .Dark => ui.Color.over_srgb(background, ch_white(1.0), 0.12),
          .Light => ui.Color.over_srgb(background, shade(1.0), 0.14),
      }
@@ -2017,7 +2019,7 @@ index 5e60141..9810682 100644
          }))
      }
  }
-@@ -2156,32 +2800,46 @@ priv fn bt_settings_appearance(
+@@ -2156,32 +2802,46 @@ priv fn bt_settings_appearance(
      height: f32,
      mut v: ui.View<BtMsg>,
  ) {
@@ -2083,7 +2085,7 @@ index 5e60141..9810682 100644
          }
      }
      v.col("window", ui.Box.col(8.0)) { mut v =>
-@@ -2232,6 +2890,15 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2232,6 +2892,15 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
      v.col("display", ui.Box.col(8.0)) { mut v =>
          ch_section_label(mut v, pal, "Display")
          v.col("rows", ch_group_box(mut v, pal)) { mut v =>
@@ -2099,7 +2101,7 @@ index 5e60141..9810682 100644
              ch_cursor_control(mut v, pal, m.cfg.cursor_blink)
          }
      }
-@@ -2266,13 +2933,6 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2266,13 +2935,6 @@ priv fn bt_settings_terminal(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
  }
  
  priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
@@ -2113,7 +2115,7 @@ index 5e60141..9810682 100644
      v.col("bell", ui.Box.col(8.0)) { mut v =>
          ch_section_label(mut v, pal, "Terminal bell")
          v.col("rows", ch_group_box(mut v, pal)) { mut v =>
-@@ -2281,14 +2941,14 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2281,14 +2943,14 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
              ch_settings_toggle(mut v, "bell_haptic", pal, "Haptic feedback", m.cfg.bell_haptic, .ToggleBellHaptic)
          }
      }
@@ -2133,7 +2135,7 @@ index 5e60141..9810682 100644
              v.text_box("path", clean_cfg_path, .Fill, .Hug, v.style(ui.Style {
                  color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.5, ui.FACE_MONO),
              }))
-@@ -2296,54 +2956,67 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
+@@ -2296,54 +2958,67 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
      }
  }
  
@@ -2235,7 +2237,7 @@ index 5e60141..9810682 100644
      }
  }
  
-@@ -2379,13 +3052,13 @@ priv fn ch_nav_item(
+@@ -2379,13 +3054,13 @@ priv fn ch_nav_item(
      let title = ch_settings_tab_label(tab)
      let selected = tab == current
      v.row(title, ui.Box {
@@ -2251,7 +2253,7 @@ index 5e60141..9810682 100644
          ch_symbol(mut v, ch_nav_symbol(tab), 20.0, 14.0, icon_ink)
          if !compact {
              v.text("label", title, v.style(ui.Style {
-@@ -2402,7 +3075,7 @@ priv fn ch_config_action(
+@@ -2402,7 +3077,7 @@ priv fn ch_config_action(
      pal: ChPalette,
      label: str,
      symbol: str,
@@ -2260,7 +2262,7 @@ index 5e60141..9810682 100644
      compact: bool,
  ) {
      v.row(label, ui.Box {
-@@ -2410,7 +3083,7 @@ priv fn ch_config_action(
+@@ -2410,7 +3085,7 @@ priv fn ch_config_action(
          gap: 9.0, justify: if compact { .Center } else { .Start },
          style: v.style(nav_row_style(pal, .Idle)),
      }) { mut v =>
@@ -2269,7 +2271,7 @@ index 5e60141..9810682 100644
          v.describe(0u8, label)
          ch_symbol(mut v, symbol, 20.0, 13.0, ch_quiet(pal), true, .Some(ch_ink(pal)))
          if !compact {
-@@ -2422,39 +3095,16 @@ priv fn ch_config_action(
+@@ -2422,39 +3097,16 @@ priv fn ch_config_action(
      }
  }
 
@@ -2314,7 +2316,7 @@ index 5e60141..9810682 100644
  priv fn ch_settings_sidebar(
      m: BtWinModel,
      pal: ChPalette,
-@@ -2464,34 +3114,39 @@ priv fn ch_settings_sidebar(
+@@ -2464,34 +3116,39 @@ priv fn ch_settings_sidebar(
  ) {
      let compact = width < 160.0
      v.col("side", ui.Box {
@@ -2373,7 +2375,7 @@ index 5e60141..9810682 100644
                  }
              }
              v.spacer("flex", .Fill, .Fill)
-@@ -2503,8 +3158,12 @@ priv fn ch_settings_sidebar(
+@@ -2503,8 +3160,12 @@ priv fn ch_settings_sidebar(
                  if m.has_ghostty {
                      ch_config_action(mut v, pal, "Import Ghostty", "arrow.down.doc.fill", .ImportGhostty, compact)
                  }
@@ -2388,7 +2390,7 @@ index 5e60141..9810682 100644
              }
          }
      }
-@@ -2526,15 +3185,27 @@ priv fn ch_draw_settings_status_pill(m: BtWinModel, pal: ChPalette, mut v: ui.Vi
+@@ -2526,15 +3187,27 @@ priv fn ch_draw_settings_status_pill(m: BtWinModel, pal: ChPalette, mut v: ui.Vi
 
  priv fn ch_settings_header(m: BtWinModel, pal: ChPalette, title: str, width: f32, mut v: ui.View<BtMsg>) {
      v.row("hdr", ui.Box {
@@ -2421,7 +2423,7 @@ index 5e60141..9810682 100644
          }) { mut v =>
              v.on_click(BtMsg.CloseOverlay)
              v.describe(0u8, "Close Settings")
-@@ -2558,35 +3229,82 @@ priv fn ch_settings_error(mut v: ui.View<BtMsg>, pal: ChPalette, error: str) {
+@@ -2558,35 +3231,82 @@ priv fn ch_settings_error(mut v: ui.View<BtMsg>, pal: ChPalette, error: str) {
  }
  
  priv fn bt_draw_settings(m: BtWinModel, pal: ChPalette, tab: BtSettingsTab, mut v: ui.View<BtMsg>) {
@@ -2518,7 +2520,7 @@ index 5e60141..9810682 100644
                                  .Keybindings => bt_settings_keybindings(m, pal, mut v),
                              }
                          }
-@@ -2611,7 +3329,7 @@ priv fn ch_confirm_detail(kind: BtConfirmKind, running_count: u64, title: str) -
+@@ -2611,7 +3331,7 @@ priv fn ch_confirm_detail(kind: BtConfirmKind, running_count: u64, title: str) -
              let preview = ch_truncate_utf8(clean, 96u64)
              "A terminal program wants to copy this text to your clipboard: “${preview}”"
          }
@@ -2527,7 +2529,7 @@ index 5e60141..9810682 100644
              let name = ch_truncate_utf8(clean, CH_TAB_LABEL_CHARS)
              let location = if name.is_empty() { "" } else { " in “${name}”" }
              if running_count == 1 { return "This will end the running session${location}." }
-@@ -2626,8 +3344,9 @@ priv fn ch_confirm_button(mut v: ui.View<BtMsg>, pal: ChPalette, primary: bool)
+@@ -2626,8 +3346,9 @@ priv fn ch_confirm_button(mut v: ui.View<BtMsg>, pal: ChPalette, primary: bool)
      let face: ui.Style = if primary {
          ui.Style {
              corners: .Capsule, glass: .Pill,
@@ -2539,7 +2541,7 @@ index 5e60141..9810682 100644
              border: .Some(ui.Color.from_rgb(0xFFC2CA, 0.16)),
              glass_rim: .Some(ui.GlassRim {
                  width: 0.75, glow_spread: 10.0, glow: 0.05, prism: 0.0, sheen: 0.0, corner: 0.0, wash: 0.03,
-@@ -2653,6 +3372,7 @@ priv fn bt_draw_confirm(
+@@ -2653,6 +3374,7 @@ priv fn bt_draw_confirm(
  ) {
      let heading: str = match kind {
          .ClosePane(_) => "Close pane?",
@@ -2547,7 +2549,7 @@ index 5e60141..9810682 100644
          .CloseTab(_) => "Close tab?",
          .CloseWindow => "Close window?",
          .QuitApp => "Quit Blood Terminal?",
-@@ -2664,10 +3384,11 @@ priv fn bt_draw_confirm(
+@@ -2664,10 +3386,11 @@ priv fn bt_draw_confirm(
          .ImportGhostty => "Replace",
          .ClipboardWrite => "Allow",
          .ClosePane(_) | .CloseTab(_) | .CloseWindow => "Close",
@@ -2560,7 +2562,7 @@ index 5e60141..9810682 100644
          .ImportGhostty => ("arrow.down.doc.fill", ChTone.Info),
          .ClipboardWrite => ("doc.on.clipboard", ChTone.Info),
      }
-@@ -2715,42 +3436,72 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
+@@ -2715,42 +3438,72 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
          fg: m.theme.fg,
          is_dark: m.is_dark,
          focused: m.is_focused,
