@@ -34,6 +34,7 @@ static NSWindow *only;
 @property(readonly) WKWebView *page;
 @property(readonly) NSTextField *line;
 - (void)go;
+- (BOOL)pointer:(NSString *)what x:(double)x y:(double)y;
 - (BOOL)control:(NSControl *)c textView:(NSTextView *)t doCommandBySelector:(SEL)what;
 @end
 
@@ -147,6 +148,19 @@ int main(int argc, char **argv) {
         CHECK(until(^{ return (BOOL)(!web.page.isLoading && [web.page.title isEqual:@"First"]); }));
         [web.page evaluateJavaScript:@"document.querySelector('a').click()" completionHandler:nil];
         CHECK(until(^{ return [web.page.title isEqual:@"Second"]; }));
+        // A held move is a drag, including a captured pointer on a drawing surface.
+        __block BOOL watching = NO;
+        [web.page evaluateJavaScript:
+            @"let start=null;"
+            @"addEventListener('pointerdown', e => {start=[e.clientX,e.clientY]; e.target.setPointerCapture(e.pointerId)});"
+            @"addEventListener('pointermove', e => {if(start) document.title='drag '+(e.clientX-start[0])+','+(e.clientY-start[1])});"
+            @"addEventListener('pointerup', () => {start=null}); 1"
+            completionHandler:^(id r, NSError *e) { (void)r; watching = !e; }];
+        CHECK(until(^{ return watching; }));
+        CHECK([web pointer:@"down" x:60 y:80]);
+        CHECK([web pointer:@"move" x:160 y:140]);
+        CHECK([web pointer:@"up" x:160 y:140]);
+        CHECK(until(^{ return [web.page.title isEqual:@"drag 100,60"]; }));
         CHECK([web.line.stringValue hasSuffix:@"/second"] && web.page.canGoBack);
 
         web.line.stringValue = @"<b>no words</b>";

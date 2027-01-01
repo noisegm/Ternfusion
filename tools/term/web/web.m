@@ -161,6 +161,7 @@ static void load_extension(NSString *path, void (^told)(NSString *)) {
 @interface HsmWeb : NSView <WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSTextFieldDelegate, NSSearchFieldDelegate, WKScriptMessageHandler>
 @property(nonatomic) uint64_t view, host, wake;
 @property(nonatomic) BOOL left;
+@property(nonatomic) BOOL pointerHeld;
 /// The tab in sight.
 @property(nonatomic, strong) WKWebView *page;
 /// The one file a view may show: the whiteboard's page.
@@ -286,6 +287,7 @@ static void load_extension(NSString *path, void (^told)(NSString *)) {
     WKWebView *w = [self tab:id];
     if (_page != w) {
         _page.hidden = YES;
+        _pointerHeld = NO;
         _page = w;
         w.hidden = NO;
     }
@@ -572,14 +574,23 @@ static void load_extension(NSString *path, void (^told)(NSString *)) {
 - (BOOL)pointer:(NSString *)what x:(double)x y:(double)y {
     if (!_page.window) return NO;
     NSPoint at = [_page convertPoint:NSMakePoint(x, _page.isFlipped ? y : _page.bounds.size.height - y) toView:nil];
-    NSArray<NSNumber *> *kinds = [what isEqual:@"move"] ? @[ @(NSEventTypeMouseMoved) ] : [what isEqual:@"down"] ? @[ @(NSEventTypeLeftMouseDown) ]
+    // A pressed pointer must deliver a drag to WebKit, including on a canvas
+    // that captured the pointer on mouseDown.
+    NSEventType motion = _pointerHeld ? NSEventTypeLeftMouseDragged : NSEventTypeMouseMoved;
+    NSArray<NSNumber *> *kinds = [what isEqual:@"move"] ? @[ @(motion) ] : [what isEqual:@"down"] ? @[ @(NSEventTypeLeftMouseDown) ]
         : [what isEqual:@"up"] ? @[ @(NSEventTypeLeftMouseUp) ] : @[ @(NSEventTypeMouseMoved), @(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp) ];
     for (NSNumber *kind in kinds) {
         NSEvent *e = [NSEvent mouseEventWithType:kind.unsignedIntegerValue location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
                                     windowNumber:self.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
         if (e.type == NSEventTypeMouseMoved) [_page mouseMoved:e];
-        else if (e.type == NSEventTypeLeftMouseDown) [_page mouseDown:e];
-        else [_page mouseUp:e];
+        else if (e.type == NSEventTypeLeftMouseDragged) [_page mouseDragged:e];
+        else if (e.type == NSEventTypeLeftMouseDown) {
+            _pointerHeld = YES;
+            [_page mouseDown:e];
+        } else {
+            _pointerHeld = NO;
+            [_page mouseUp:e];
+        }
     }
     return YES;
 }

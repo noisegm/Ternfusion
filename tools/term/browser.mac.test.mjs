@@ -344,19 +344,21 @@ test("browser panes with the real view", { skip, timeout: 400_000 }, async (t) =
       await until(() => marked() === "yes" || "not yet", "the mark of the zipped extension");
     });
 
-  await t.test("a canvas pane saves what is drawn", async () => {
+  await t.test("a canvas pane saves what is drawn", async (t) => {
     const file = path.join(root, "plan.canvas");
     writeFileSync(file, '{"items":[{"kind":"text","x":10,"y":20,"text":"hello"}]}');
     const board = ok("browser", "canvas", file, "--down");
-    const on = (code) => ok("browser", "eval", board, code);
+    t.after(() => ok("close-pane", board));
     await until(
       () => ctl("browser", "eval", board, "doc.items.length").stdout.trim() === "1" || "not loaded",
       "the board",
     );
-    // A box drawn with the pointer.
-    on(`document.getElementById("rect").click();
-      const at = (type, x, y) => document.getElementById("board").dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true }));
-      at("pointerdown", 60, 80); at("pointermove", 160, 140); at("pointerup", 160, 140); 1`);
+    // WebKit only grants pointer capture to an active pointer. Exercise the
+    // native mouse path, including capture, drag and release on the board.
+    ok("browser", "eval", board, 'document.getElementById("rect").click(); 1');
+    ok("browser", "mouse", board, "down", "60", "80");
+    ok("browser", "mouse", board, "move", "160", "140");
+    ok("browser", "mouse", board, "up", "160", "140");
     await until(
       () => readFileSync(file, "utf8").includes('"kind":"rect"') || readFileSync(file, "utf8"),
       "the save",
@@ -364,7 +366,6 @@ test("browser panes with the real view", { skip, timeout: 400_000 }, async (t) =
     const saved = JSON.parse(readFileSync(file, "utf8"));
     assert.equal(saved.items.length, 2);
     assert.equal(saved.items[1].w, 100);
-    ok("close-pane", board);
   });
 
   await t.test("the pane can be closed", async () => {
