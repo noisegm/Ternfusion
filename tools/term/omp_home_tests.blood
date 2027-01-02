@@ -110,10 +110,10 @@ test "omp composer uses the same 22 point pitch for draft wrapping and pointer t
     let shell = ui.Window.headless(.Dark)
     let x = box.left + 19.0
     provide { ui.WindowHost } {
-        assert bt_draft_click(shell, home, box, x, box.top + 35.5) == "\x1b[94;0;0~"
-        assert bt_draft_click(shell, home, box, x, box.top + 36.0) == "\x1b[94;1;0~"
-        assert bt_draft_click(shell, home, box, x, box.top + 57.5) == "\x1b[94;1;0~"
-        assert bt_draft_click(shell, home, box, x, box.top + 58.0) == "\x1b[94;2;0~"
+        assert bt_draft_click(shell, home, box, x, box.top + 39.5) == "\x1b[94;0;0~"
+        assert bt_draft_click(shell, home, box, x, box.top + 40.0) == "\x1b[94;1;0~"
+        assert bt_draft_click(shell, home, box, x, box.top + 61.5) == "\x1b[94;1;0~"
+        assert bt_draft_click(shell, home, box, x, box.top + 62.0) == "\x1b[94;2;0~"
     }
 }
 

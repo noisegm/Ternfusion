@@ -45,9 +45,9 @@ test "measured composer stays in logical points and file actions follow the visi
         assert box.pill == 250.0 && bt_omp_model_caption(home, box) == home.label
         assert bt_omp_control_press(home, box, 260.0) == "\x1bp"
         assert bt_omp_control_press(home, box, 266.0).is_empty()
-        assert bt_omp_control_press(home, box, 272.0) == "review-files"
+        assert bt_omp_control_press(home, box, 276.0) == "review-files"
         let (folder, _) = bt_omp_chips(home, box)
-        assert bt_omp_control_press(home, box, 278.0 + folder) == "review-git"
+        assert bt_omp_control_press(home, box, 282.0 + folder) == "review-git"
         let fallback = bt_omp_fit_model(home, initial, 0.0)
         assert fallback.pill == initial.pill
     }
@@ -58,8 +58,8 @@ test "draft click targets use the same two-line inset as the drawn caret" {
     let .Some(box) = bt_omp_layout(home, 860.0, 556.0) else { assert false; return }
     let shell = ui.Window.headless(.Dark)
     provide { ui.WindowHost } {
-        assert bt_draft_click(shell, home, box, box.left + 19.0, box.top + 35.0) == "\x1b[94;0;0~"
-        assert bt_draft_click(shell, home, box, box.left + 19.0, box.top + 36.0) == "\x1b[94;1;0~"
+        assert bt_draft_click(shell, home, box, box.left + 19.0, box.top + 39.0) == "\x1b[94;0;0~"
+        assert bt_draft_click(shell, home, box, box.left + 19.0, box.top + 40.0) == "\x1b[94;1;0~"
     }
 }
 
@@ -67,7 +67,7 @@ test "native send and streaming stop share the same right inset and control boun
     let home = BtOmp { dock: true, model: "local", before: "fixture" }
     let .Some(box) = bt_omp_layout(home, 1000.0, 600.0) else { assert false; return }
     let chat = BtOmpChat { editor: home, box: box.clone(), busy: false }
-    let right = box.left + box.width - 10.0
+    let right = box.left + box.width - BT_CARD_RIGHT
     let y = box.top + box.rise + 62.0
     for busy in [false, true] {
         chat.busy = busy
