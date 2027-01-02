@@ -77,8 +77,15 @@ struct Fixture {
     precondition(frame.runs.map(\.text).joined() == "$ red\n  go")
     precondition(frame.runs.first(where: { $0.text == "red" })?.style.ink == 1)
     var recording = try Recording("{\"version\":2}\n[0,\"o\",\"ok\"]\n[0.5,\"o\",\"!\"]")
-    precondition(recording.frame(at: 0).runs.first?.text == "ok")
-    precondition(recording.frame(at: 1).runs.first?.text == "ok!")
+    precondition(recording.frame(at: 0)?.runs.first?.text == "ok")
+    precondition(recording.frame(at: 0.2) == nil)
+    precondition(recording.frame(at: 1)?.runs.first?.text == "ok!")
+    precondition(recording.frame(at: 2) == nil)
+    // A colour begun in one piece of the recording is finished in the next.
+    var pieces = try Recording("{\"version\":2}\n[0,\"o\",\"a\\u001b[3\"]\n[1,\"o\",\"1mred\"]")
+    precondition(pieces.frame(at: 0)?.runs.map(\.text) == ["a"])
+    let colored = pieces.frame(at: 1)?.runs
+    precondition(colored?.map(\.text) == ["a", "red"] && colored?.last?.style.ink == 1)
     print("Passed pairing, endpoint, input, notification, screen and clip fixtures")
 
     if CommandLine.arguments.contains("--live") {

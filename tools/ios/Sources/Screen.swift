@@ -19,6 +19,8 @@ struct Screen {
   private var row = 0
   private var column = 0
   private var style = Style()
+  /// An escape sequence that a write ended inside of; it waits for the rest.
+  private var tail = ""
 
   var runs: [Run] {
     var result: [Run] = []
@@ -37,17 +39,23 @@ struct Screen {
 
   private static let token = try! NSRegularExpression(
     pattern:
-      #"\x1b\[([0-9;:?<=>]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*.|[\x00-\x1f]|[^\x00-\x1f]+"#
+      #"(\x1b(?:\[[0-9;:?<=>]*[ -/]*|\][^\x07\x1b]*\x1b?|[ -/]*)\z)|\x1b\[([0-9;:?<=>]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*.|[\x00-\x1f]|[^\x00-\x1f]+"#
   )
 
   mutating func write(_ text: String) {
+    let text = tail + text
+    tail = ""
     let string = text as NSString
     for match in Self.token.matches(in: text, range: NSRange(location: 0, length: string.length)) {
-      if match.range(at: 2).location != NSNotFound {
-        let args = string.substring(with: match.range(at: 1))
+      if match.range(at: 1).location != NSNotFound {
+        tail = string.substring(with: match.range)
+        continue
+      }
+      if match.range(at: 3).location != NSNotFound {
+        let args = string.substring(with: match.range(at: 2))
           .split(omittingEmptySubsequences: false) { $0 == ";" || $0 == ":" }
           .map { min(65535, max(0, Int($0) ?? 0)) }
-        control(string.substring(with: match.range(at: 2)), args)
+        control(string.substring(with: match.range(at: 3)), args)
         continue
       }
       let part = string.substring(with: match.range)
@@ -148,11 +156,14 @@ struct Recording {
     }.filter { $0.kind == "o" }
   }
 
-  mutating func frame(at elapsed: Double) -> Screen {
+  /// The screen at `elapsed`, or nil when nothing new was read since the last one.
+  mutating func frame(at elapsed: Double) -> Screen? {
+    let read = index
     while index < events.count && events[index].at <= elapsed {
       screen.write(events[index].text)
       index += 1
     }
-    return screen
+    // Before the first event the screen is the blank one, not an unchanged one.
+    return index > read || index == 0 ? screen : nil
   }
 }
