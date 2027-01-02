@@ -6,7 +6,13 @@ namespace look
 @derive(Eq, Show)
 pub struct Cur { pub row: u64, pub col: u64 }
 
-priv struct Snap { lines: Vec<str>, curs: Vec<Cur> }
+/// Lines to put where `rows` others stand, from `from` on.
+priv struct Swap { from: u64, rows: u64, lines: Vec<str> }
+
+/// A step to undo or do again. Only one text is kept whole, that of the last
+/// step in `Ed.base`: `swap` turns it into the text of the step before. In the
+/// steps to do again it turns the text shown into what undo took away.
+priv struct Snap { curs: Vec<Cur>, swap: Swap }
 
 /// A list to choose from at the cursor.
 priv struct Menu { what: str, items: Vec<(str, str)>, at: u64 = 0 }
@@ -22,6 +28,8 @@ pub struct Ed {
     disk: str = ""
     back: Vec<Snap> = []
     again: Vec<Snap> = []
+    /// The text as it was at the last of `back`.
+    base: Vec<str> = []
     /// Typing that follows typing is one step to undo.
     typing: bool = false
     folded: Vec<u64> = []
@@ -43,6 +51,10 @@ pub struct Ed {
     width: u64 = 80
     /// What another program left in the file, once a ^S has been refused over it.
     refused: Option<str> = .None
+    /// The .base file as it was left holding `disk`; none when it may not.
+    based: Option<(u64, i64, u64)> = .None
+    /// The colors kept between frames.
+    shades: Shades = Shades {}
 }
 
 priv fn state_dir() -> str needs { std.sys.Env } {
@@ -71,10 +83,21 @@ pub fn Ed.text(e: Ed) -> str {
     if e.disk.is_empty() || e.disk.ends_with("\n") { "$all\n" } else { all }
 }
 
-pub fn Ed.changed(e: Ed) -> bool {
-    let now = e.text()
-    now != e.disk && !(e.disk.is_empty() && now == "\n")
+/// Whether the text is `other`, without building it.
+pub fn Ed.is_text(e: Ed, other: str) -> bool {
+    let b: [u8] = other
+    let at: u64 = 0
+    for i in 0..e.lines.len() {
+        if i > 0 { if at == b.len || b[at] != 10u8 { return false }; at += 1 }
+        let l: [u8] = e.lines[i]
+        if b.len - at < l.len || b[at..at + l.len] != l { return false }
+        at += l.len
+    }
+    if e.disk.is_empty() || e.disk.ends_with("\n") { if at == b.len || b[at] != 10u8 { return false }; at += 1 }
+    at == b.len
 }
+
+pub fn Ed.changed(e: Ed) -> bool { !e.is_text(e.disk) && !(e.disk.is_empty() && e.is_text("\n")) }
 
 /// What the file held when the draft of `path` was typed.
 priv fn base_of(path: str) -> str needs { std.sys.Env } { "${draft_of(path)}.base" }
@@ -194,18 +217,32 @@ pub fn open_text(path: str, line: u64) -> Ed needs { Disk } fails { Failed } {
     e
 }
 
-/// Writes the draft, or takes it away when nothing is unsaved.
-pub fn Ed.remember(mut e: Ed) needs { Disk } {
+/// The length, time and number of a file: enough to see that another program
+/// wrote it or took it away.
+priv fn stamp_of(path: str) -> Option<(u64, i64, u64)> needs { Disk } {
+    let got = try std.sys.Fs.stat(path)
+    match got { .Ok(s) => .Some((s.len, s.modified.ns, s.inode)), .Err(_) => .None }
+}
+
+/// Writes `text`, the editor's, as the draft, or takes the draft away when nothing
+/// is unsaved. What it was typed over is written first, and only when it is not there.
+pub fn Ed.remember(mut e: Ed, text: str) needs { Disk } {
     let at = draft_of(e.path)
+    let base = base_of(e.path)
     if !e.changed() {
         let _ = try std.sys.Fs.remove(at)
-        let _ = try std.sys.Fs.remove(base_of(e.path))
+        let _ = try std.sys.Fs.remove(base)
+        e.based = .None
         return
     }
     let _ = try std.sys.Fs.make_dir_all(std.path.parent(at) ?? "/")
     let went = try {
-        std.sys.Fs.write(base_of(e.path), std.bytes.of_str(e.disk))?
-        std.sys.Fs.write(at, std.bytes.of_str(e.text()))?
+        if e.based is .None || stamp_of(base) != e.based {
+            e.based = .None
+            std.sys.Fs.write(base, std.bytes.of_str(e.disk))?
+            e.based = stamp_of(base)
+        }
+        std.sys.Fs.write(at, std.bytes.of_str(text))?
     }
     if went is .Err(_) { e.said = "The unsaved text could not be kept" }
 }
@@ -227,9 +264,11 @@ pub fn Ed.save(mut e: Ed, by_hand: bool) needs { Disk } {
     let went = try std.sys.Fs.write(e.path, bytes)
     if went is .Err(_) { e.said = "Could not save"; return }
     e.disk = text
+    e.based = .None
     e.refused = .None
     e.said = "Saved"
-    e.remember()
+    let now = e.text()
+    e.remember(now)
 }
 
 pub fn Ed.set_auto(mut e: Ed, on: bool) needs { Disk } {
@@ -261,6 +300,7 @@ pub fn Ed.save_as(mut e: Ed, name: str) needs { Disk } {
     let _ = try std.sys.Fs.remove(base_of(e.path))
     e.path = path.clone()
     e.disk = text
+    e.based = .None
     e.refused = .None
     e.said = "Saved as $name"
 }
@@ -275,6 +315,7 @@ priv fn Ed.read_again(mut e: Ed, encoding: str) -> bool needs { Disk } {
             e.encoding = encoding.clone()
             e.lines = split_lines(text)
             e.disk = text.clone()
+            e.based = .None
             e.folded.clear()
             e.curs = [e.curs[e.curs.len() - 1].clone()]
             e.tidy()
@@ -350,19 +391,65 @@ pub fn Ed.to_change(mut e: Ed, forward: bool) needs { Disk } {
 
 // Undo ------------------------------------------------------------------------
 
+/// What turns the lines `a` into `b`: the rows between what both start and end with.
+priv fn swap_between(a: Vec<str>, b: Vec<str>) -> Swap {
+    let most = std.num.min(a.len(), b.len())
+    let head: u64 = 0
+    while head < most && a[head] == b[head] { head += 1 }
+    let tail: u64 = 0
+    while tail < most - head && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] { tail += 1 }
+    let lines: Vec<str> = []
+    for i in head..b.len() - tail { lines.push(b[i].clone()) }
+    Swap { from: head, rows: a.len() - head - tail, lines }
+}
+
+/// Puts the lines in their place, and gives back what takes them out again.
+priv fn Swap.put(move p: Swap, mut text: Vec<str>) -> Swap {
+    let Swap { from, rows, lines } = p
+    let count = lines.len()
+    let old: Vec<str> = []
+    if rows == count {
+        let i = from
+        for l in move lines { old.push(std.Vec.replace(mut text, i, move l) ?? ""); i += 1 }
+    } else {
+        let all = std.mem.take(mut text)
+        text.reserve(all.len() - rows + count)
+        let i: u64 = 0
+        let rest: Vec<str> = []
+        for l in move all {
+            if i < from { text.push(move l) } else if i < from + rows { old.push(move l) } else { rest.push(move l) }
+            i += 1
+        }
+        text.append_move(move lines)
+        text.append_move(move rest)
+    }
+    Swap { from, rows: count, lines: old }
+}
+
+/// Takes the text shown into the steps to undo.
+priv fn Ed.step_back(mut e: Ed) {
+    let swap = swap_between(e.base, e.lines).put(mut e.base)
+    e.back.push(Snap { curs: e.curs.clone(), swap })
+}
+
 pub fn Ed.keep_step(mut e: Ed) {
-    e.back.push(Snap { lines: e.lines.clone(), curs: e.curs.clone() })
+    e.step_back()
     if e.back.len() > 200 { let _ = e.back.try_remove(0) }
     e.again.clear()
 }
 
 pub fn Ed.undo(mut e: Ed, redo: bool) {
     let step = if redo { try e.again.pop() } else { try e.back.pop() }
-    let .Ok(s) = step else { e.said = if redo { "Nothing to do again" } else { "Nothing to undo" }; return }
-    let now = Snap { lines: e.lines.clone(), curs: e.curs.clone() }
-    if redo { e.back.push(now) } else { e.again.push(now) }
-    e.lines = s.lines.clone()
-    e.curs = s.curs.clone()
+    let .Ok(Snap { curs, swap }) = step else { e.said = if redo { "Nothing to do again" } else { "Nothing to undo" }; return }
+    if redo {
+        e.step_back()
+        let _ = swap.put(mut e.lines)
+    } else {
+        let forth = swap_between(e.lines, e.base).put(mut e.lines)
+        e.again.push(Snap { curs: e.curs.clone(), swap: forth })
+        let _ = swap.put(mut e.base)
+    }
+    e.curs = curs
     e.typing = false
     e.folded.clear()
 }

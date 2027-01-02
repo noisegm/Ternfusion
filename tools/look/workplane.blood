@@ -100,58 +100,72 @@ priv fn plane_row(mut out: str, p: Workplane, r: SheetBox, y: i64, style: str, t
     out.push("\u{1b}[$y;${x}H\u{1b}[${style}m$shown${std.text.repeat(" ", (end - used).to_u64())}\u{1b}[0m")
 }
 
+/// The last `count` lines of what an agent said and did; what is above them is
+/// not laid out.
+priv fn plane_rows(blocks: [Block], room: u64, count: u64) -> Vec<str> {
+    let parts: Vec<Vec<(u64, str)>> = []
+    let held: u64 = 0
+    let i = blocks.len
+    while i > 0 && held < count {
+        i -= 1
+        let b: view Block = blocks[i]
+        if b.kind == "think" || b.kind == "you" { continue }
+        let part: Vec<(u64, str)> = []
+        if !b.title.is_empty() { part.push((0, "› ${b.title}")) }
+        if !b.text.is_empty() { wrapped(text_end(b.text, count - held), room, mut part, 0) }
+        held += part.len()
+        parts.push(move part)
+    }
+    parts.reverse()
+    let over: u64 = if held > count { held - count } else { 0 }
+    let out: Vec<str> = []
+    let at: u64 = 0
+    for part in parts { for (_, l) in part { if at >= over { out.push(l.clone()) }; at += 1 } }
+    out
+}
+
+/// Draws the rows of a sheet under its title.
+priv fn paint_rows(mut out: str, p: Workplane, r: SheetBox, style: str, rows: Vec<str>) {
+    for i in 0..(r.h - 2).to_u64() {
+        let body = if i < rows.len() { formed(rows[i]).0 } else { "" }
+        plane_row(mut out, p, r, r.y + 1 + i.to_i64(), style, " $body")
+    }
+}
+
 priv fn paint_sheet(mut out: str, p: Workplane, s: Sheet, r: SheetBox, active: bool, now: i64) {
     if r.y >= p.height || r.y + r.h <= 2 || r.x > p.width || r.x + r.w <= 1 { return }
     let status = if s.talk.gone { "ended" } else if !s.talk.asked.is_empty() { "needs you" } else if s.talk.session.is_empty() { "starting" } else if s.talk.turn != 0 { "working" } else { "idle" }
     let elapsed = seconds(s.started, if s.stopped == 0 { now } else { s.stopped })
     plane_row(mut out, p, r, r.y, if active { "1;30;46" } else { "1;37;44" }, " $elapsed  ${s.title}")
     let tools: u64 = 0
-    let rows: Vec<(u64, str)> = []
-    let room = (r.w - 2).to_u64()
-    for b in s.talk.blocks {
-        if b.kind == "think" || b.kind == "you" { continue }
-        if b.kind == "tool" || b.kind == "subagent" { tools += 1 }
-        if !b.title.is_empty() { rows.push((0, "› ${b.title}")) }
-        if !b.text.is_empty() { wrapped(b.text, room, mut rows, 0) }
-    }
-    let count = (r.h - 2).to_u64()
-    let top = rows.len() - std.num.min(count, rows.len())
-    for i in 0..count {
-        let body = if top + i < rows.len() { formed(rows[top + i].1).0 } else { "" }
-        plane_row(mut out, p, r, r.y + 1 + i.to_i64(), if active { "37;48;5;237" } else { "37;48;5;235" }, " $body")
-    }
+    for b in s.talk.blocks { if b.kind == "tool" || b.kind == "subagent" { tools += 1 } }
+    paint_rows(mut out, p, r, if active { "37;48;5;237" } else { "37;48;5;235" }, plane_rows(s.talk.blocks.view_of(), (r.w - 2).to_u64(), (r.h - 2).to_u64()))
     plane_row(mut out, p, r, r.y + r.h - 1, if !s.talk.asked.is_empty() { "30;43" } else { "36;48;5;234" }, " $status  ·  $tools tools")
 }
 
 /// Draw live read-only views of each child beside its parent's chat.
 priv fn paint_subagents(mut out: str, p: Workplane, s: Sheet) {
-    let blocks: Vec<(str, str)> = []
-    for b in s.talk.blocks { blocks.push((b.kind.clone(), b.title.clone())) }
-    let children = plane_split_subagents(blocks.view_of())
     let x = s.rect.x + s.rect.w + 1
     let y = s.rect.y
-    let i: u64 = 0
     for b in s.talk.blocks {
         if b.kind != "subagent" { continue }
         let r = p.project(SheetBox { x, y, w: s.rect.w, h: 7 })
-        let title = plane_subagent_title(s.title, children[i].1)
-        i += 1
+        let title = plane_subagent_title(s.title, b.title)
         y += 8
         if r.y + r.h <= 2 || r.y >= p.height { continue }
         plane_row(mut out, p, r, r.y, "1;37;45", " $title")
+        let (room, count): (u64, u64) = ((r.w - 2).to_u64(), (r.h - 2).to_u64())
         let rows: Vec<(u64, str)> = []
-        wrapped(b.text, (r.w - 2).to_u64(), mut rows, 0)
-        let count = (r.h - 2).to_u64()
+        wrapped(text_end(b.text, count), room, mut rows, 0)
         let top = rows.len() - std.num.min(count, rows.len())
-        for j in 0..count {
-            let body = if top + j < rows.len() { formed(rows[top + j].1).0 } else { "" }
-            plane_row(mut out, p, r, r.y + 1 + j.to_i64(), "37;48;5;235", " $body")
-        }
+        let last: Vec<str> = []
+        for j in top..rows.len() { last.push(rows[j].1.clone()) }
+        paint_rows(mut out, p, r, "37;48;5;235", last)
         plane_row(mut out, p, r, r.y + r.h - 1, "36;48;5;234", " ${b.status}")
     }
 }
 
-priv fn Workplane.frame(p: Workplane, sheets: [Sheet], now: i64) -> str {
+pub fn Workplane.frame(p: Workplane, sheets: [Sheet], now: i64) -> str {
     if p.inside {
         let body = sheets[p.selected].talk.picture(p.width.to_u64(), p.height.to_u64())
         line(mut body, p.width.to_u64(), 1, "\u{1b}[1;36m", " ESC  Workplane   /   ${plain(sheets[p.selected].title)}")
@@ -361,26 +375,37 @@ priv fn Workplane.key(mut p: Workplane, mut sheets: Vec<Sheet>, key: Press) -> b
 priv fn plane_loop(mut p: Workplane, mut sheets: Vec<Sheet>, tty: std.os.Fd) needs { All } fails { std.sys.IoError } {
     let shown = ""
     let reported = "done"
+    // Sheets change with what their agents say, a key or a new size, and the
+    // time of those that work once a second.
+    let stale = true
+    let ticked: i64 = 0
     loop {
         let now = std.sys.Clock.wall().ns
+        let ticks: i64 = 0
         // One terminal status for the whole plane. A completed turn must
         // not hide an outstanding permission request on a different sheet.
         let state = "done"
         for i in 0..sheets.len() {
-            if !sheets[i].talk.gone { sheets[i].talk.listen(0) }
-            if sheets[i].stopped == 0 && (sheets[i].talk.gone || (!sheets[i].talk.session.is_empty() && sheets[i].talk.turn == 0)) { sheets[i].stopped = now }
+            if !sheets[i].talk.gone && sheets[i].talk.listen(0) { stale = true }
+            if sheets[i].stopped == 0 && (sheets[i].talk.gone || (!sheets[i].talk.session.is_empty() && sheets[i].talk.turn == 0)) { sheets[i].stopped = now; stale = true }
+            if sheets[i].stopped == 0 { ticks += (now - sheets[i].started) / 1_000_000_000 }
             if sheets[i].talk.gone { continue }
             if !sheets[i].talk.asked.is_empty() { state = "blocked" }
             else if state != "blocked" && sheets[i].stopped == 0 { state = "working" }
         }
         if state != reported { report(state, ""); reported = state }
+        if ticks != ticked { ticked = ticks; stale = true }
         if (try std.sys.Tty.winsize(tty)) is .Ok(s) && s.rows >= 5 && s.cols >= 10 {
-            p.width = s.cols.to_i64()
-            p.height = s.rows.to_i64()
+            let (width, height) = (s.cols.to_i64(), s.rows.to_i64())
+            if width != p.width || height != p.height { p.width = width; p.height = height; stale = true }
         }
-        let frame = p.frame(sheets.view_of(), now)
-        if frame != shown { std.sys.Stdio.write_out(frame)?; shown = frame }
+        if stale {
+            let frame = p.frame(sheets.view_of(), now)
+            if frame != shown { std.sys.Stdio.write_out(frame)?; shown = frame }
+            stale = false
+        }
         if !typed(50) { continue }
+        stale = true
         let into = std.bytes.Bytes.new()
         if std.sys.read_fd_within(0i32, "the terminal", mut into, 0, true)? == 0 { return }
         for key in presses(into.view_of()) { if !p.key(mut sheets, key) { return } }

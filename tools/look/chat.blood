@@ -17,6 +17,9 @@ pub struct Talk {
     version: str = "",
     priv child: std.sys.IoChild
     priv got: std.bytes.Bytes
+    /// Of `got`, how much was taken as lines and how far no newline was found.
+    priv taken: u64 = 0
+    priv looked: u64 = 0
     priv blocks: Vec<Block>
     priv name: str
     priv session: str
@@ -101,7 +104,7 @@ priv fn mcp_servers(assistant: bool) -> str needs { Disk, std.os.Libc } {
     "[${std.text.join(out, ",")}]"
 }
 
-priv fn Talk.send(mut t: Talk, line: str) {
+pub fn Talk.send(mut t: Talk, line: str) {
     let went = try t.child.write_all(std.bytes.of_str("$line\n").view_of())
     if went is .Err(_) { t.gone = true }
 }
@@ -329,26 +332,27 @@ priv fn offers_in(list: view std.json.Value, mut out: Vec<Offer>) {
 }
 
 /// Does what the inspector left for this chat to do. What no longer fits, such
-/// as a stop after the turn has ended, is let go.
-priv fn Talk.obey(mut t: Talk) needs { All } {
-    if t.session.is_empty() { return }
+/// as a stop after the turn has ended, is let go. Says whether there was an order.
+priv fn Talk.obey(mut t: Talk) -> bool needs { All } {
+    if t.session.is_empty() { return false }
     let file = std.path.join(orders_dir(), std.path.file_name(t.live_file()) ?? "")
     let read: Option<str> = try std.sys.Fs.read_text(file)
-    let .Some(text) = read else { return }
+    let .Some(text) = read else { return false }
     let _ = try std.sys.Fs.remove(file)
     let got = try std.json.decode<Order>(text)
-    let .Ok(order) = got else { return }
-    if t.gone { return }
+    let .Ok(order) = got else { return true }
+    if t.gone { return true }
     match order.what {
         "stop" => if t.turn != 0 { t.stop() },
         "retry" => if t.turn == 0 && !t.last.is_empty() { t.put(t.last.clone()) },
         "model" => for m in t.models {
             if m.id != order.value { continue }
             t.choosing = t.request("session/set_config_option", "{\"sessionId\":${quoted_json(t.session)},\"configId\":${quoted_json(t.model_option)},\"value\":${quoted_json(m.id)}}")
-            return
+            return true
         },
         _ => {},
     }
+    true
 }
 
 /// Sends a question and starts a turn.
@@ -434,22 +438,29 @@ priv fn Talk.hear(mut t: Talk, line: str) needs { All } {
     if !t.in_plane { report("done", "") }
 }
 
-/// Takes in what has arrived, a line at a time.
-pub fn Talk.listen(mut t: Talk, wait_ns: u64) needs { All } {
-    let read = try t.child.read_stdout_within(mut t.got, wait_ns)
-    if read is .Ok(n) && n == 0 && !t.gone { t.gone = true; t.note("The agent has ended") }
-    loop {
-        let text = std.text.from_utf8_lossy(t.got.view_of())
-        let .Some(end) = found(text, "\n") else { return }
-        // Only whole lines are taken, so what follows stays as bytes.
-        let cut: u64 = 0
-        while t.got.view_of()[cut] != 10u8 { cut += 1 }
-        let line = std.text.from_utf8_lossy(t.got.view_of()[0..cut])
-        let rest = std.bytes.Bytes.with_capacity(t.got.len() - cut + 4096)
-        rest.push_bytes(t.got.view_of()[cut + 1..t.got.len()])
-        t.got = rest
-        t.hear(line)
+/// The next whole line that has arrived. What follows it stays as bytes, since a
+/// letter can be cut in two, and moves to the front only when no line is left.
+pub fn Talk.next_line(mut t: Talk) -> Option<str> {
+    let end = std.bytes.find_byte(t.got.view_of(), t.looked, t.got.len(), 10u8)
+    if end < t.got.len() {
+        let line = std.text.from_utf8_lossy(t.got.view_of()[t.taken..end])
+        t.taken = end + 1
+        t.looked = t.taken
+        return .Some(line)
     }
+    t.got.consume(t.taken)
+    t.taken = 0
+    t.looked = t.got.len()
+    .None
+}
+
+/// Takes in what has arrived, a line at a time, and says whether there was any.
+pub fn Talk.listen(mut t: Talk, wait_ns: u64) -> bool needs { All } {
+    let heard = false
+    let read = try t.child.read_stdout_within(mut t.got, wait_ns)
+    if read is .Ok(n) && n == 0 && !t.gone { t.gone = true; t.note("The agent has ended"); heard = true }
+    while t.next_line() is .Some(line) { t.hear(line); heard = true }
+    heard
 }
 
 /// Asks and waits for the answer to one question, while the agent's updates are
@@ -459,14 +470,7 @@ priv fn Talk.ask_and_wait(mut t: Talk, method: str, params: str) -> Option<std.j
     for _ in 0..600 {
         let read = try t.child.read_stdout_within(mut t.got, 100_000_000)
         if read is .Ok(n) && n == 0 { t.gone = true; return .None }
-        loop {
-            let cut: u64 = 0
-            while cut < t.got.len() && t.got.view_of()[cut] != 10u8 { cut += 1 }
-            if cut == t.got.len() { break }
-            let line = std.text.from_utf8_lossy(t.got.view_of()[0..cut])
-            let rest = std.bytes.Bytes.with_capacity(t.got.len() - cut + 4096)
-            rest.push_bytes(t.got.view_of()[cut + 1..t.got.len()])
-            t.got = rest
+        while t.next_line() is .Some(line) {
             let parsed = try std.json.Value.parse(line)
             if parsed is .Ok(m) && text_in(m, "method").is_empty() && m.get_view("id") is .Some(back) && back.as_u64() == .Some(id) {
                 if m.get_view("error") is .Some(e) { t.note("The agent said: ${text_in(e, "message")}") }
@@ -481,20 +485,34 @@ priv fn Talk.ask_and_wait(mut t: Talk, method: str, params: str) -> Option<std.j
 // The screen -------------------------------------------------------------------
 
 priv fn wrapped(text: str, width: u64, mut out: Vec<(u64, str)>, block: u64) {
-    for l in std.text.lines(text) {
-        let line = l.clone()
+    for line in std.text.lines(text) {
+        let from: u64 = 0
         loop {
-            let i: u64 = 0
+            let i = from
             let n: u64 = 0
             while i < line.len() && n < width { i = after(line, i); n += 1 }
-            out.push((block, line[0..i].clone()))
+            out.push((block, line[from..i].clone()))
             if i >= line.len() { break }
-            line = line[i..line.len()].clone()
+            from = i
         }
     }
 }
 
-/// The lines of the chat, each with the block it belongs to.
+/// The last `count` lines of a text, or all of it.
+priv fn text_end(text: str, count: u64) -> view str {
+    if count == 0 { return text[text.len()..text.len()] }
+    let bytes: [u8] = text
+    // The newline that ends the last line starts no other.
+    let end: u64 = if text.ends_with("\n") { text.len() - 1 } else { text.len() }
+    let left = count
+    while left > 0 {
+        let .Some(at) = std.bytes.rfind_byte(bytes[0..end], 10u8) else { return text }
+        end = at
+        left -= 1
+    }
+    text[end + 1..text.len()]
+}
+
 /// Whether a block is a thought or a tool's run of the agent, not a note of ours.
 priv fn is_work(b: view Block) -> bool { (b.kind == "think" || b.kind == "tool" || b.kind == "subagent") && !b.id.starts_with("new-") }
 
@@ -513,58 +531,85 @@ priv fn keep_setting(name: str, on: bool) needs { Disk } {
     }
 }
 
-priv fn Talk.lines(t: Talk, width: u64) -> Vec<(u64, str)> {
+/// The lines of block `i`, each with the block it belongs to. Of a long text only
+/// the last `most` lines need to be right, and those above can be missing.
+pub fn Talk.block_lines(t: Talk, i: u64, width: u64, most: u64) -> Vec<(u64, str)> {
     let out: Vec<(u64, str)> = []
     let room = if width > 4 { width - 4 } else { 1 }
-    for i in 0..t.blocks.len() {
-        let kind = t.blocks[i].kind.clone()
-        let open = t.blocks[i].open
-        let mark = if t.at == .Some(i) { "▸" } else { " " }
-        let body: Vec<(u64, str)> = []
-        let under = t.fold_work && is_work(t.blocks[i])
-        if under && (i == 0 || !is_work(t.blocks[i - 1])) {
-            let last = i
-            while last + 1 < t.blocks.len() && is_work(t.blocks[last + 1]) { last += 1 }
-            let going = t.turn != 0 && last + 1 == t.blocks.len()
-            out.push((i, "  \u{1b}[2m${if going { "Working…" } else { "Worked for ${seconds(t.blocks[i].began, t.blocks[last].grew)}" }}"))
-        }
-        match kind {
-            "you" => { wrapped(t.blocks[i].text, room, mut body, i); for (_, l) in body { out.push((i, "$mark \u{1b}[1;34m›\u{1b}[0m \u{1b}[1m${plain(l)}")) } },
-            "say" => {
-                wrapped(t.blocks[i].text, room, mut body, i)
-                for (_, l) in body {
-                    let (shown, inks) = formed(l)
-                    out.push((i, "$mark ${painted(shown, inks, [], room)}"))
-                }
-            },
-            "note" => out.push((i, "$mark \u{1b}[33m${plain(t.blocks[i].text)}")),
-            "ask" => {
-                out.push((i, "$mark \u{1b}[33;1m? ${plain(t.blocks[i].title)}"))
-                out.push((i, "$mark    \u{1b}[33m${plain(t.blocks[i].text)}"))
-            },
-            _ => {
-                let status = match t.blocks[i].status { "completed" => "\u{1b}[32m✓", "failed" => "\u{1b}[31m✗", "" => "", _ => "\u{1b}[33m…" }
-                let name = match kind { "think" => "Thought for ${seconds(t.blocks[i].began, t.blocks[i].grew)}", "subagent" => "◆ subagent: ${t.blocks[i].title}", "plan" => "plan", _ => t.blocks[i].title.clone() }
-                // Under a head a step is one line until it is chosen.
-                let shown = open && (!under || t.at == .Some(i))
-                out.push((i, "$mark ${if under { "  " } else { "" }}\u{1b}[2m${if shown { "▾" } else { "▸" }} ${plain(name)}\u{1b}[0m $status"))
-                if !shown { continue }
-                wrapped(t.blocks[i].text, room, mut body, i)
-                for (_, l) in body { out.push((i, "$mark    \u{1b}[2m${plain(l)}")) }
-                for d in 0..t.blocks[i].diffs.len() {
-                    out.push((i, "$mark    \u{1b}[1m${plain(t.blocks[i].diffs[d].path)}"))
-                    let (went, came) = changed_lines(t.blocks[i].diffs[d].old, t.blocks[i].diffs[d].new)
-                    for l in went { out.push((i, "$mark    \u{1b}[31m- ${cut(plain(l), room)}")) }
-                    for l in came { out.push((i, "$mark    \u{1b}[32m+ ${cut(plain(l), room)}")) }
-                }
-            },
-        }
+    let kind = t.blocks[i].kind.clone()
+    let open = t.blocks[i].open
+    let mark = if t.at == .Some(i) { "▸" } else { " " }
+    let body: Vec<(u64, str)> = []
+    let under = t.fold_work && is_work(t.blocks[i])
+    if under && (i == 0 || !is_work(t.blocks[i - 1])) {
+        let last = i
+        while last + 1 < t.blocks.len() && is_work(t.blocks[last + 1]) { last += 1 }
+        let going = t.turn != 0 && last + 1 == t.blocks.len()
+        out.push((i, "  \u{1b}[2m${if going { "Working…" } else { "Worked for ${seconds(t.blocks[i].began, t.blocks[last].grew)}" }}"))
+    }
+    match kind {
+        "you" => { wrapped(text_end(t.blocks[i].text, most), room, mut body, i); for (_, l) in body { out.push((i, "$mark \u{1b}[1;34m›\u{1b}[0m \u{1b}[1m${plain(l)}")) } },
+        "say" => {
+            wrapped(text_end(t.blocks[i].text, most), room, mut body, i)
+            for (_, l) in body {
+                let (shown, inks) = formed(l)
+                out.push((i, "$mark ${painted(shown, inks, [], room)}"))
+            }
+        },
+        "note" => out.push((i, "$mark \u{1b}[33m${plain(t.blocks[i].text)}")),
+        "ask" => {
+            out.push((i, "$mark \u{1b}[33;1m? ${plain(t.blocks[i].title)}"))
+            out.push((i, "$mark    \u{1b}[33m${plain(t.blocks[i].text)}"))
+        },
+        _ => {
+            let status = match t.blocks[i].status { "completed" => "\u{1b}[32m✓", "failed" => "\u{1b}[31m✗", "" => "", _ => "\u{1b}[33m…" }
+            let name = match kind { "think" => "Thought for ${seconds(t.blocks[i].began, t.blocks[i].grew)}", "subagent" => "◆ subagent: ${t.blocks[i].title}", "plan" => "plan", _ => t.blocks[i].title.clone() }
+            // Under a head a step is one line until it is chosen.
+            let shown = open && (!under || t.at == .Some(i))
+            out.push((i, "$mark ${if under { "  " } else { "" }}\u{1b}[2m${if shown { "▾" } else { "▸" }} ${plain(name)}\u{1b}[0m $status"))
+            if !shown { return out }
+            wrapped(text_end(t.blocks[i].text, most), room, mut body, i)
+            for (_, l) in body { out.push((i, "$mark    \u{1b}[2m${plain(l)}")) }
+            for d in 0..t.blocks[i].diffs.len() {
+                out.push((i, "$mark    \u{1b}[1m${plain(t.blocks[i].diffs[d].path)}"))
+                let (went, came) = changed_lines(t.blocks[i].diffs[d].old, t.blocks[i].diffs[d].new)
+                for l in went { out.push((i, "$mark    \u{1b}[31m- ${cut(plain(l), room)}")) }
+                for l in came { out.push((i, "$mark    \u{1b}[32m+ ${cut(plain(l), room)}")) }
+            }
+        },
     }
     out
 }
 
+/// The end of the chat: its last blocks, with at least `most` lines between them,
+/// and whole ones as far up as block `to` when one is asked for. Most of a long chat is
+/// above what is shown, and is not laid out.
+priv fn Talk.last_lines(t: Talk, width: u64, most: u64, to: Option<u64>) -> Vec<(u64, str)> {
+    let parts: Vec<Vec<(u64, str)>> = []
+    let wanted = most
+    let count: u64 = 0
+    let i = t.blocks.len()
+    while i > 0 && (count < wanted || (to is .Some(at) && i > at)) {
+        i -= 1
+        let part = t.block_lines(i, width, if to is .None { wanted - count } else { std.u64.MAX })
+        count += part.len()
+        // A chosen block without a line of its own shows the start of the chat.
+        if part.is_empty() && to == .Some(i) { wanted = std.u64.MAX }
+        parts.push(move part)
+    }
+    parts.reverse()
+    let out: Vec<(u64, str)> = Vec.with_capacity(count)
+    for part in move parts { out.append_move(move part) }
+    out
+}
+
 pub fn Talk.picture(t: Talk, width: u64, height: u64) -> str {
-    let lines = t.lines(width)
+    let room: u64 = if height > 4 { height - 3 } else { 1 }
+    t.picture_of(t.last_lines(width, room + t.scroll, t.at), width, height)
+}
+
+/// The screen at the end of `lines`, which need not start at the first one.
+pub fn Talk.picture_of(t: Talk, lines: Vec<(u64, str)>, width: u64, height: u64) -> str {
     let room: u64 = if height > 4 { height - 3 } else { 1 }
     let last: u64 = if lines.len() > room { lines.len() - room } else { 0 }
     let top: u64 = if t.scroll > last { 0 } else { last - t.scroll }
@@ -804,17 +849,36 @@ priv fn talk_loop(mut t: Talk, load: str, assistant: bool, tty: std.os.Fd) needs
         }
     }
     let drawn = ""
+    let (height, width): (u64, u64) = (0, 0)
+    // No clock runs in the chat: only what the agent says, a key, an order of the
+    // inspector and a new size change what is shown and told.
+    let stale = true
+    // While the agent talks without a pause, a frame is drawn every 16 ms at most.
+    let talks = false
+    let shown: i64 = 0
     loop {
-        let height: u64 = 24
-        let width: u64 = 80
+        let (rows, cols): (u64, u64) = (24, 80)
         let got = try std.sys.Tty.winsize(tty)
-        if got is .Ok(s) && s.rows > 0 && s.cols > 0 { height = s.rows.to_u64(); width = s.cols.to_u64() }
-        t.obey()
-        t.publish()
-        let now = t.picture(width, height)
-        if now != drawn { std.sys.Stdio.write_out(now)?; drawn = now }
-        if !t.gone { t.listen(20_000_000) }
-        if !typed(if t.gone { 500 } else { 30 }) { continue }
+        if got is .Ok(s) && s.rows > 0 && s.cols > 0 { rows = s.rows.to_u64(); cols = s.cols.to_u64() }
+        if rows != height || cols != width { height = rows; width = cols; stale = true }
+        if t.obey() { stale = true }
+        let now_ns = std.sys.Clock.wall().ns
+        if stale && !(talks && now_ns - shown < 16_000_000) {
+            shown = now_ns
+            t.publish()
+            let now = t.picture(width, height)
+            if now != drawn { std.sys.Stdio.write_out(now)?; drawn = now }
+            stale = false
+        }
+        let held = t.got.len()
+        let told = !t.gone && t.listen(20_000_000)
+        if told { stale = true }
+        // What was said is shown before waiting for a key, and the rest of a long
+        // line is read on.
+        talks = told || t.got.len() != held
+        let flows = stale || talks
+        if !typed(if flows { 0 } else if t.gone { 500 } else { 30 }) { continue }
+        stale = true
         let into = std.bytes.Bytes.new()
         if std.sys.read_fd_within(0i32, "the terminal", mut into, 0, true)? == 0 { return }
         for key in presses(into.view_of()) { if !t.on_key(key) { return } }

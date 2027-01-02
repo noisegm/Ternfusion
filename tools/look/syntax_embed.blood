@@ -86,6 +86,13 @@ priv fn match_exit(m: regex.PcreMatcher, caps: Vec<(u64, str)>, bytes: [u8], at:
     .Some(Exit { depth, span, captures: capture_inks(m, caps, bytes, span.lo, bytes.len() - 1) })
 }
 
+/// Whether the exit found before some contexts ended is still the next one: its
+/// own guest goes on, and it stands ahead. Where there was none, there is none.
+priv fn exit_stays(g: Grammars, exit: Option<Exit>, stack: Vec<SyntaxFrame>) -> bool {
+    for f in stack { if f.guard is .Some(h) && g.all[h.host].restless { return false } }
+    match exit { .Some(e) => e.depth < stack.len(), .None => true }
+}
+
 priv fn next_exit(g: Grammars, stack: Vec<SyntaxFrame>, bytes: [u8], at: u64) -> Option<Exit> {
     let best: Option<Exit> = .None
     for i in 0..stack.len() {

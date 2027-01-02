@@ -1,0 +1,76 @@
+namespace look
+
+/// One of the things a key does to the text, each as `on_key` does it.
+priv fn edit_somehow(mut e: Ed, n: u64, at: u64) {
+    let row = at % e.lines.len()
+    e.curs = [Cur { row, col: 0 }]
+    if n % 3 == 0 && e.lines.len() > 3 { e.curs = [Cur { row: (row + 2) % e.lines.len(), col: 0 }, Cur { row, col: 0 }] }
+    e.tidy()
+    e.line_end(at % 2 == 0)
+    e.keep_step()
+    match n % 9 {
+        0 => e.insert("雪$n"),
+        1 => e.newline(),
+        2 => e.rub(),
+        3 => e.cut_ahead(),
+        4 => e.comment(),
+        5 => e.lines = ["all", "new", "$n"],
+        6 => e.line_endings(),
+        7 => { for i in 0..e.lines.len() { if i % 2 == 0 { e.lines[i] = "renamed $i" } } },
+        _ => {},
+    }
+    e.tidy()
+}
+
+test "undo and redo give back every text and cursor whole" (seed: u64) {
+    let e = Ed { path: "a.rs", lines: ["one", "  two", "", "same", "same", "same", "a line that is longer than what is held inline"], curs: [Cur { row: 0, col: 0 }] }
+    // What each step should bring back, whole.
+    let back: Vec<(Vec<str>, Vec<Cur>)> = []
+    let again: Vec<(Vec<str>, Vec<Cur>)> = []
+    let r = seed * 7919 + 17
+    for n in 0..600 {
+        r = (r * 48271 + 11) % 2147483647
+        if r % 5 < 3 {
+            // `line_endings` keeps a step of its own, and the first one is before any change.
+            let at = r / 7
+            let was = e.lines.clone()
+            let count = e.back.len()
+            edit_somehow(mut e, r / 11, at)
+            again.clear()
+            let added = if (r / 11) % 9 == 6 { 2u64 } else { 1u64 }
+            assert e.back.len() == std.num.min(count + added, 200)
+            for _ in 0..added { back.push((was.clone(), [])) }
+            while back.len() > 200 { let _ = back.try_remove(0) }
+            // The cursors of a step are those at its start.
+            for k in 0..added { back[back.len() - 1 - k].1 = e.back[e.back.len() - 1 - k].curs.clone() }
+        } else {
+            let redo = r % 5 == 4
+            let now = (e.lines.clone(), e.curs.clone())
+            let want: Option<(Vec<str>, Vec<Cur>)> = if redo { again.try_pop() } else { back.try_pop() }
+            e.undo(redo)
+            match want {
+                .Some(w) => {
+                    assert e.lines == w.0 && e.curs == w.1
+                    if redo { back.push(now) } else { again.push(now) }
+                },
+                .None => { assert e.lines == now.0 && e.curs == now.1 && e.said.starts_with("Nothing") },
+            }
+        }
+        assert e.back.len() == back.len() && e.again.len() == again.len()
+    }
+}
+
+test "a step keeps the lines it changed and not the whole text" {
+    let e = Ed { path: "a.txt", lines: [], curs: [Cur { row: 500, col: 3 }] }
+    for i in 0..1000 { e.lines.push("line number $i of a text that is long enough to matter") }
+    for _ in 0..20 { e.keep_step(); e.rub() }
+    for _ in 0..10 { e.keep_step(); e.newline() }
+    let held: u64 = 0
+    for i in 1..e.back.len() { held += e.back[i].swap.lines.len() }
+    assert held < 40
+    for _ in 0..30 { e.undo(false) }
+    assert e.lines.len() == 1000 && e.lines[500] == "line number 500 of a text that is long enough to matter" && e.curs == [Cur { row: 500, col: 3 }]
+    for _ in 0..30 { e.undo(true) }
+    // The fourth delete joined two lines.
+    assert e.lines.len() == 1009
+}

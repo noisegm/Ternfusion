@@ -4,8 +4,8 @@ namespace look
 
 /// Read only the branches opened with z. A child disappearing during refresh
 /// must leave its parent and siblings usable.
-priv fn tree_rows(dir: str, here: Here, indent: str) -> Vec<Row> needs { Disk } fails { Failed } {
-    let rows = listed(dir, here.hidden, here.sort, here.back)?
+priv fn tree_rows(dir: str, here: Here, indent: str, told: Told) -> Vec<Row> needs { Disk, std.os.Libc } fails { Failed } {
+    let rows = listed(dir, here.hidden, here.sort, here.back, told)?
     if here.expanded.is_empty() { return rows }
     let out: Vec<Row> = []
     for row in rows {
@@ -14,7 +14,7 @@ priv fn tree_rows(dir: str, here: Here, indent: str) -> Vec<Row> needs { Disk } 
         if row.place is .Folder(path) && here.expanded.contains(path) {
             r.text = "$indent▾ ${row.text}"
             out.push(move r)
-            let children = try tree_rows(path, here, "$indent  ")
+            let children = try tree_rows(path, here, "$indent  ", told.inside(dir, path))
             match children {
                 .Ok(items) => out.append_move(items.clone()),
                 .Err(e) => out.push(Row { text: "$indent  ${plain(e.why)}", tone: .Warn }),
@@ -54,7 +54,7 @@ priv fn worked_in() -> Option<str> needs { Disk } {
 }
 
 /// Only the first list follows: what you walked into stays.
-priv fn follow(mut s: State, mut here: Here) needs { Disk } {
+priv fn follow(mut s: State, mut here: Here) needs { Disk, std.os.Libc } {
     if !here.follows || here.pinned || s.pages.len() != 1 || !(s.pages[0].place is .Folder(_)) { return }
     let .Some(dir) = worked_in() else { return }
     if dir == here.followed { return }

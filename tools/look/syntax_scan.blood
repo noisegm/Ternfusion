@@ -54,6 +54,33 @@ pub fn highlight(g: Grammars, lang: u64, line: str, mut stack: Vec<SyntaxFrame>,
     inks
 }
 
+/// Where one pattern stands next on the line being scanned.
+priv struct Next { known: bool = false, from: u64 = 0, span: Option<regex.Span> = .None }
+
+/// The next match of each pattern of one grammar on one line. What was found
+/// from an earlier place is still the next match until the scan has passed it,
+/// and what is nowhere ahead stays so, so most patterns are searched for once.
+priv struct Ahead {
+    lang: u64, all: Vec<Next> = [], work: regex.PcreScratch,
+}
+
+/// Which of `all` is for this grammar; a line can go between a host and its guests.
+priv fn ahead_for(mut all: Vec<Ahead>, s: view Syntax, lang: u64) -> u64 {
+    for i in 0..all.len() { if all[i].lang == lang { return i } }
+    all.push(Ahead { lang, all: Vec.filled(s.pats.len(), Next {}), work: s.pats[0].scratch() })
+    all.len() - 1
+}
+
+priv fn Ahead.find(mut a: Ahead, s: view Syntax, pat: u64, bytes: [u8], at: u64) -> Option<regex.Span> {
+    if a.all[pat].known && at >= a.all[pat].from {
+        match a.all[pat].span { .Some(m) => if m.lo >= at { return .Some(m) }, .None => return .None }
+    }
+    let span = s.pats[pat].find_at_scratch(bytes, at, mut a.work)
+    // A search that gave up can still find something from further on.
+    a.all[pat] = Next { known: !s.restless && !a.work.budget_exceeded(), from: at, span: span.clone() }
+    span
+}
+
 priv fn scan_line(g: Grammars, line: str, mut stack: Vec<SyntaxFrame>, start: u64, probe: Trial, lines: Vec<str>, index: u64, rows: Vec<Row>, side: str) -> (Vec<Ink>, bool) {
     let out: Vec<Ink> = []
     let text = "$line\n"
@@ -61,14 +88,12 @@ priv fn scan_line(g: Grammars, line: str, mut stack: Vec<SyntaxFrame>, start: u6
     let at = start
     let turns: u64 = 0
     let exit = next_exit(g, stack, bytes.view_of(), at)
+    let ahead: Vec<Ahead> = []
     while at < text.len() && turns < text.len() * 2 + 32 && stack.len() > probe.floor {
         turns += 1
         let lang = stack[stack.len() - 1].lang
         let top = stack[stack.len() - 1].context
         let s: view Syntax = g.all[lang]
-        let rules: Vec<(u64, u64)> = []
-        if !s.contexts[top].alone && s.named("prototype") is .Some(p) && p != top { s.gather(p, 0, mut rules) }
-        s.gather(top, 0, mut rules)
         let meta = s.contexts[top].meta.clone()
         if meta.is_empty() {
             for f in stack {
@@ -77,10 +102,16 @@ priv fn scan_line(g: Grammars, line: str, mut stack: Vec<SyntaxFrame>, start: u6
         }
         let best: Option<regex.Span> = .None
         let chosen: (u64, u64) = (0, 0)
-        for (c, r) in rules {
-            if s.pats[s.contexts[c].rules[r].pat].find_at(bytes.view_of(), at) is .Some(m) {
-                let better = match best { .Some(b) => m.lo < b.lo, .None => true }
-                if better { best = .Some(m); chosen = (c, r) }
+        if !s.flat[top].is_empty() {
+            let k = ahead_for(mut ahead, s, lang)
+            for (c, r) in s.flat[top] {
+                if ahead[k].find(s, s.contexts[c].rules[r].pat, bytes.view_of(), at) is .Some(m) {
+                    let lo = m.lo
+                    let better = match best { .Some(b) => lo < b.lo, .None => true }
+                    if better { best = .Some(m); chosen = (c, r) }
+                    // No later rule can come before this place.
+                    if lo == at { break }
+                }
             }
         }
         if exit is .Some(e) {
@@ -113,7 +144,7 @@ priv fn scan_line(g: Grammars, line: str, mut stack: Vec<SyntaxFrame>, start: u6
         let depth = stack.len()
         for _ in 0..rule.pops { if stack.len() > 1 { let _ = try stack.pop() } }
         if rule.swap && stack.len() > 1 { let _ = try stack.pop() }
-        if stack.len() < depth { exit = next_exit(g, stack, bytes.view_of(), hi) }
+        if stack.len() < depth && !exit_stays(g, exit, stack) { exit = next_exit(g, stack, bytes.view_of(), hi) }
         for name in rule.push { if s.named(name) is .Some(there) && stack.len() < 64 { stack.push(SyntaxFrame { lang, context: there }) } }
         if !rule.branches.is_empty() && stack.len() < 64 {
             if choose_branch(g, lang, rule, line, hi, stack, lines, index, rows, side, probe.depth) is .Some(there) { stack.push(SyntaxFrame { lang, context: there }) }

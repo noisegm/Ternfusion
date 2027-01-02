@@ -11,5 +11,4 @@ test "picture-in-picture sits in the named corner and subagents get titles" {
     let pip = plane_pip_place("se", 90, 30)
     assert pip.x + pip.w < 90 && pip.y + pip.h < 30
     assert plane_subagent_title("review", "lint") == "review / lint"
-    assert plane_split_subagents([("tool", "grep"), ("subagent", "lint")]).len() == 1u64
 }

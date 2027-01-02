@@ -25,11 +25,3 @@ priv fn plane_pip_place(corner: str, width: i64, height: i64) -> PlanePip {
 priv fn plane_subagent_title(parent: str, name: str) -> str {
     if name.is_empty() { "$parent subagent" } else { "$parent / $name" }
 }
-
-priv fn plane_split_subagents(blocks: [(str, str)]) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    for (kind, title) in blocks {
-        if kind == "subagent" { out.push((kind.clone(), title.clone())) }
-    }
-    out
-}

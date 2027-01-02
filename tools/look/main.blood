@@ -69,13 +69,13 @@ priv struct Here {
     followed: str = "",
 }
 
-priv fn page_of(place: Place, here: Here) -> Page needs { Disk } fails { Failed } {
+priv fn page_of(place: Place, here: Here) -> Page needs { Disk, std.os.Libc } fails { Failed } {
     let p = built(place, here)?
     with_notes(here.root, mut p)
     move p
 }
 
-priv fn built(place: Place, here: Here) -> Page needs { Disk } fails { Failed } {
+priv fn built(place: Place, here: Here) -> Page needs { Disk, std.os.Libc } fails { Failed } {
     match place {
         .Settings => Page { place: place.clone(), title: "Git settings of ${here.root}", rows: git_settings(here.root) },
         .Setting(_) => fail Failed { why: "nothing to open there" },
@@ -91,7 +91,7 @@ priv fn built(place: Place, here: Here) -> Page needs { Disk } fails { Failed } 
             let at: u64 = if kind == "parked" && rows.len() > 1u64 { 1u64 } else { 0u64 }
             Page { place: place.clone(), title: if kind == "waiting" { "Waiting for you" } else if kind == "parked" { "Parked panes" } else if kind == "agents" { "Agent jobs" } else if kind == "inspector" { inspector_title(here.agents) } else if kind.starts_with("models ") { "Model of the chat" } else { "All panes" }, rows: move rows, at }
         },
-        .Folder(dir) => Page { place: place.clone(), title: "$dir${if here.pinned { "  · pinned" } else { "" }}${if !here.only.is_empty() && here.only_in == dir { "  · only “${here.only}”" } else { "" }}${sorted_as(here.sort, here.back)}", rows: narrowed(tree_rows(dir, here, "")?, here, dir) },
+        .Folder(dir) => Page { place: place.clone(), title: "$dir${if here.pinned { "  · pinned" } else { "" }}${if !here.only.is_empty() && here.only_in == dir { "  · only “${here.only}”" } else { "" }}${sorted_as(here.sort, here.back)}", rows: narrowed(tree_rows(dir, here, "", ask_git(dir))?, here, dir) },
         .File(path) => if path.ends_with(".jsonl") || path.ends_with(".ndjson") {
             Page { place: .Records(path.clone()), title: path.clone(), rows: records(path)? }
         } else { Page { place: place.clone(), title: path.clone(), rows: file(path)?, text: true } },
@@ -114,7 +114,10 @@ priv fn built(place: Place, here: Here) -> Page needs { Disk } fails { Failed } 
         .Picked { path, query } => Page { place: place.clone(), title: "$path · $query", rows: filtered(path, query)? },
         .Field { .. } => fail Failed { why: "w changes it, ↩ shows its record" },
         .Proc(_) => fail Failed { why: "nothing to open there" },
-        .Changes => Page { place: .Changes, title: standing(here.root), rows: changes(here.root)?, at: 1 },
+        .Changes => {
+            let (title, rows) = standing_changes(here.root)?
+            Page { place: .Changes, title: title.clone(), rows: rows.clone(), at: 1 }
+        },
         // A new file is only read; the lines of a change are chosen one by one.
         .Diff { path, part } => Page { place: place.clone(), title: "$path · ${part_word(part)}", rows: diff(here.root, path, part)?, text: part == .New },
         .Branches => Page { place: .Branches, title: "${standing(here.root)} · branches", rows: branches(here.root)? },
@@ -153,7 +156,7 @@ priv fn base_name(full: str) -> str {
     full.clone()
 }
 
-priv fn go(mut s: State, place: Place, here: Here) needs { Disk } {
+priv fn go(mut s: State, place: Place, here: Here) needs { Disk, std.os.Libc } {
     if place is .Nowhere { return }
     if place is .ReviewJump(row) {
         let _ = try s.pages.pop()
@@ -173,7 +176,7 @@ priv fn record_of(s: State, place: Place) -> Option<(str, u64)> {
 }
 
 /// Reads the shown page again, if it lists things that change.
-priv fn again(mut s: State, here: Here) needs { Disk } {
+priv fn again(mut s: State, here: Here) needs { Disk, std.os.Libc } {
     let place = s.pages[s.pages.len() - 1].place.clone()
     if place is .Changes || place is .Folder(_) || place is .Branches || place is .Processes || place is .Board(_) || place is .Review(_) || place is .Notes || place is .Cards(_) || place is .Notebook(_) || place is .Settings || place is .Prefs || place is .Assistant || (place is .Diff { .. } && !s.pages[s.pages.len() - 1].text) {
         let got = try page_of(place, here)
@@ -187,7 +190,7 @@ priv fn again(mut s: State, here: Here) needs { Disk } {
     }
 }
 
-priv fn back(mut s: State, here: Here) needs { Disk } {
+priv fn back(mut s: State, here: Here) needs { Disk, std.os.Libc } {
     if s.pages.len() > 1 { let _ = try s.pages.pop(); s.move_by(0); again(mut s, here); return }
     // From the first folder on, back is up.
     if s.pages[0].place is .Folder(dir) && dir != "/" {
@@ -212,10 +215,10 @@ priv fn file_here(s: State, here: Here) -> Option<str> {
 }
 
 /// Makes a change and keeps how to take it back.
-priv fn change(mut s: State, here: Here, step: Step) needs { Disk } { let _ = changed(mut s, here, step) }
+priv fn change(mut s: State, here: Here, step: Step) needs { Disk, std.os.Libc } { let _ = changed(mut s, here, step) }
 
 /// The same, saying whether it was done.
-priv fn changed(mut s: State, here: Here, step: Step) -> bool needs { Disk } {
+priv fn changed(mut s: State, here: Here, step: Step) -> bool needs { Disk, std.os.Libc } {
     let went = try apply(here.root, step)
     let done = match went { .Ok(back) => { s.done.push(back.clone()); s.undone = []; true }, .Err(e) => { s.said = e.why.clone(); false } }
     again(mut s, here)
@@ -235,7 +238,7 @@ priv fn lines_changed(patch: str) -> u64 {
 }
 
 /// Takes the last change back, or makes it again.
-priv fn retrace(mut s: State, here: Here, redo: bool) needs { Disk } {
+priv fn retrace(mut s: State, here: Here, redo: bool) needs { Disk, std.os.Libc } {
     let next = if redo { try s.undone.pop() } else { try s.done.pop() }
     let .Ok(step) = next else { s.said = if redo { "Nothing to make again" } else { "Nothing to take back" }; return }
     let went = try apply(here.root, step)
@@ -262,7 +265,7 @@ priv fn chosen_lines(s: State, here: Here, path: str, part: Part, reverse: bool)
     patch_of(text, picked.view_of(), reverse) ?? fail Failed { why: "No changed line is chosen" }
 }
 
-priv fn stage(mut s: State, here: Here) needs { Disk } {
+priv fn stage(mut s: State, here: Here) needs { Disk, std.os.Libc } {
     let last = s.pages.len() - 1
     let place = s.pages[last].place.clone()
     if place is .Diff { path, part } && part != .New {

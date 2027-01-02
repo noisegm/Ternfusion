@@ -32,7 +32,7 @@ priv fn jump_in_review(mut s: State, row: u64) {
 
 /// In a branch comparison the parent page already contains the file list.
 /// Replace just the current file and move its selection on the parent too.
-priv fn step_branch(mut s: State, here: Here, key: str) needs { Disk } {
+priv fn step_branch(mut s: State, here: Here, key: str) needs { Disk, std.os.Libc } {
     let last = s.pages.len() - 1
     if last == 0 || !(s.pages[last - 1].place is .Review(_)) { return }
     if key == "V" { back(mut s, here); return }
@@ -51,7 +51,7 @@ priv fn step_branch(mut s: State, here: Here, key: str) needs { Disk } {
     }
 }
 
-priv fn browse_review(mut s: State, here: Here, key: str) needs { Disk } {
+priv fn browse_review(mut s: State, here: Here, key: str) needs { Disk, std.os.Libc } {
     let last = s.pages.len() - 1
     if s.pages[last].place is .Range { .. } { step_branch(mut s, here, key); return }
     let files = review_files(s.pages[last])
