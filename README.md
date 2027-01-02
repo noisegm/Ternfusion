@@ -10,6 +10,16 @@ People and coding agents are welcome here. Try the same shortcut, theme or plugi
 
 [Report a difference](https://github.com/noisegm/Ternfusion/issues/new?template=parity.md) · [Find an issue](https://github.com/noisegm/Ternfusion/issues) · [Send a pull request](CONTRIBUTING.md)
 
+## Install
+
+This installs the terminal on Apple Silicon Macs (macOS 15 or later) and on Linux. You need no compiler.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/noisegm/stencil-o/main/install.sh | sh -s -- ternfusion
+```
+
+On a Mac, open Blood Terminal in `~/Applications`. Apple has not notarized it. On Linux, run `bterm`; it needs a desktop with Wayland or X11 and a Vulkan driver. Run the same line to update. See [what the installer does](https://github.com/noisegm/stencil-o#install) and how to remove it.
+
 ## Build
 
 Blood 0.0.30, Git, patch, Python 3 and the [platform build dependencies](tools/term/README.md). The build assembles the terminal patches against Blood 0.0.23 and uses the 0.0.30 compiler and libraries. Get the pinned compiler from [Blood releases](https://github.com/anomalyco/blood/releases). Run commands from the repository root. The first build may fetch locked dependencies.
