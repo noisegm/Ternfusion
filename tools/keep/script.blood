@@ -150,14 +150,42 @@ priv fn patient(name: str, more: [str]) -> u8 needs { Keep, std.sys.Stdio } fail
     out?
 }
 
+/// How long a wait for text goes without reading the text again, whatever the
+/// keeper says: a new size moves lines without anything being printed.
+priv const LOOK_ANYWAY_NS: i64 = 2_000_000_000i64
+
+/// Whether the text is worth asking for: never read yet, printed to since it was
+/// last asked for, read long ago, or this is the last chance.
+priv fn worth_reading(asked_at: i64, now: i64, quiet_ms: i64, last: bool) -> bool {
+    if last || asked_at == 0i64 || now < asked_at || now - asked_at >= LOOK_ANYWAY_NS { return true }
+    now - std.num.min(quiet_ms, LOOK_ANYWAY_NS / 1_000_000i64) * 1_000_000i64 > asked_at
+}
+
+/// Whether `what` is on the screen or above it. The keeper formats all of that in
+/// the loop that also passes output on, so it is asked only when it may have
+/// changed; `asked_at` is when it was asked last.
+priv fn shows(name: str, what: str, mut asked_at: i64, last: bool) -> bool needs { Visit } {
+    if asked_at != 0i64 && !last {
+        let got = try about(name)
+        // The time is taken after the answer, so the last print is never put too early.
+        if got is .Ok(a) && !worth_reading(asked_at, std.sys.Clock.wall().ns, a.quiet_ms, false) { return false }
+    }
+    let now = std.sys.Clock.wall().ns
+    let got = try ask_one(name, SHOW, [1u8], SCREEN)
+    asked_at = if got is .Ok(_) { now } else { 0i64 }
+    got is .Ok(t) && (utf8(t.view_of()) ?? "").contains(what)
+}
+
 priv fn poll_for(name: str, kind: str, what: str, idle: i64, until: Option<i64>) -> u8 needs { Keep } fails { Failed } {
+    let asked_at: i64 = 0
     while true {
+        let last = until is .Some(end) && std.sys.Clock.wall().ns >= end
         if kind == "--end" {
             let got = try about(name)
             if got is .Err(_) { return 0u8 }
         } else {
             let met = match kind {
-                "--text" => { let got = try ask_one(name, SHOW, [1u8], SCREEN); got is .Ok(t) && (utf8(t.view_of()) ?? "").contains(what) },
+                "--text" => shows(name, what, mut asked_at, last),
                 "--idle" => { let got = try about(name); got is .Ok(a) && a.quiet_ms >= idle },
                 "--state" => { let got = try about(name); got is .Ok(a) && a.state == what },
                 _ => false,
@@ -165,13 +193,14 @@ priv fn poll_for(name: str, kind: str, what: str, idle: i64, until: Option<i64>)
             if met { return 0u8 }
             if (try about(name)) is .Err(_) { fail Failed { why: "$name ended first" } }
         }
-        if until is .Some(end) && std.sys.Clock.wall().ns >= end { return LATE }
+        if last { return LATE }
         let _ = wait([0i32], [false], 100i32)
     }
     LATE
 }
 
 priv fn watch_for(name: str, line: i32, mut box: Inbox, kind: str, what: str, idle: i64, until: Option<i64>) -> u8 needs { Keep } fails { Failed } {
+    let asked_at: i64 = 0
     while true {
         while next_frame(mut box) is .Some(f) {
             if f.kind != ENDED { continue }
@@ -179,14 +208,15 @@ priv fn watch_for(name: str, line: i32, mut box: Inbox, kind: str, what: str, id
             fail Failed { why: "$name ended first" }
         }
         // It may end between two questions; the line then says so.
+        let last = until is .Some(end) && std.sys.Clock.wall().ns >= end
         let met = match kind {
-            "--text" => { let got = try ask_one(name, SHOW, [1u8], SCREEN); got is .Ok(t) && (utf8(t.view_of()) ?? "").contains(what) },
+            "--text" => shows(name, what, mut asked_at, last),
             "--idle" => { let got = try about(name); got is .Ok(a) && a.quiet_ms >= idle },
             "--state" => { let got = try about(name); got is .Ok(a) && a.state == what },
             _ => false,
         }
         if met { return 0u8 }
-        if until is .Some(end) && std.sys.Clock.wall().ns >= end { return LATE }
+        if last { return LATE }
         if wait([line], [false], 100i32)[0] != 0i16 {
             let into = hear(line)
             if into.len() == 0u64 { fail Failed { why: "the keeper of $name has stopped" } }

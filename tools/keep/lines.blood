@@ -32,6 +32,22 @@ priv fn write_private(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.s
     }
 }
 
+/// The text last written down, so that the same is not written again.
+priv struct Written { len: u64 = 0, hash: [u8; 32] = [0u8; 32], at: i64 = 0 }
+
+/// How often the same text is written anyway: `drop_old_lines` goes by the
+/// file's age, and a keeper that starts removes its own week-old file.
+priv const SAME_AGAIN_NS: i64 = 86_400_000_000_000i64
+
+/// Writes `text` to `path`, unless it was the last thing written there, less
+/// than a day ago, and the file is still there.
+priv fn write_changed(path: str, text: [u8], mut was: Written, now: i64) needs { std.sys.Fs } {
+    let hash = std.hash.blake3(text)
+    if was.at != 0i64 && was.len == text.len() && std.bytes.eq(was.hash[0..32], hash[0..32]) && now >= was.at && now - was.at < SAME_AGAIN_NS && (std.sys.Fs.exists(path) ?? false) { return }
+    let wrote = try write_private(path, text)
+    was = if wrote is .Ok(_) { Written { len: text.len(), hash, at: now } } else { Written {} }
+}
+
 priv fn drop_lines(name: str) needs { std.sys.Env, std.sys.Fs } {
     let _ = try std.sys.Fs.remove(lines_file(name))
 }
@@ -69,9 +85,9 @@ priv fn drop_old_lines(starting: str) needs { Keep } {
 
 /// Writes the screen down. False while the program hides what is typed, as at a
 /// password prompt: then nothing is written, and it is tried again later.
-priv fn write_lines(name: str, mut screen: vt.Terminal, mode: pty.LineMode) -> bool needs { std.sys.Env, std.sys.Fs } {
+priv fn write_lines(name: str, mut screen: vt.Terminal, mode: pty.LineMode, mut was: Written) -> bool needs { std.sys.Env, std.sys.Clock, std.sys.Fs } {
     let count: u64 = lines_wanted()
-    if count == 0u64 { drop_lines(name); return true }
+    if count == 0u64 { drop_lines(name); was = Written {}; return true }
     if mode.is_password_prompt() { return false }
     let other: bool = screen.modes.screen is .Alternate
     screen.modes.screen = .Primary
@@ -92,7 +108,7 @@ priv fn write_lines(name: str, mut screen: vt.Terminal, mode: pty.LineMode) -> b
         text.push(bottom)
     }
     if text.len() > MOST_LINES_BYTES { return false }
-    let _ = try write_private(lines_file(name), std.bytes.of_str(text))
+    write_changed(lines_file(name), std.bytes.of_str(text), mut was, std.sys.Clock.wall().ns)
     true
 }
 

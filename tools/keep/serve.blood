@@ -15,6 +15,8 @@ pre{margin:0;padding:6px;overflow:auto;font:12px/1.25 ui-monospace,monospace;min
 const list = document.getElementById("list"), screen = document.getElementById("screen"), keys = document.getElementById("keys");
 const clips = document.getElementById("clips");
 let on = null, playing = null;
+// What is on the page now, so that the same is not built again.
+let shownList = null, shownScreen = null, shownClips = null, clipText = null, clipWait = 0;
 // AES-256-GCM, written out: browsers give theirs only to https pages.
 const S = new Uint8Array(256);
 for (let p = 1, q = 1;;) {
@@ -85,7 +87,9 @@ async function ask(op, name = "", data = "") {
   const iv = crypto.getRandomValues(new Uint8Array(12)), plain = bytes(JSON.stringify({ op, name, data, at: Date.now() }));
   const sealed = crypt(key, iv, plain);
   const body = new Uint8Array([...iv, ...sealed, ...tag(key, iv, bytes("keep-ask"), sealed)]);
-  const r = await fetch(callPath, { method: "POST", body: b64(body) });
+  // A round that hangs, as when the network changes, would hold up all later ones.
+  const signal = ["sessions", "clips", "screen"].includes(op) ? AbortSignal.timeout?.(8000) : undefined;
+  const r = await fetch(callPath, { method: "POST", body: b64(body), signal });
   if (!r.ok) return null;
   const got = unb64(await r.text()), at = got.slice(0, 12), ct = got.slice(12, -16), aad = bytes("keep-answer " + b64(iv));
   if (tag(key, at, aad, ct).join() !== got.slice(-16).join()) return null;
@@ -157,40 +161,70 @@ priv const CONTROLS: str = r##"async function play(name) {
   if (!got || !got.ok) return;
   const events = got.text.split("\n").slice(1).filter((l) => l).map((l) => JSON.parse(l));
   playing = { name, events, since: Date.now() };
+  clipWait = 0;
 }
 // What the clip had printed by now; its last moment stays on screen.
 function frame() {
-  const t = (Date.now() - playing.since) / 1000;
-  screen.replaceChildren(...paint(playing.events.filter((e) => e[0] <= t).map((e) => e[2]).join("")));
+  const t = (Date.now() - playing.since) / 1000, events = playing.events.filter((e) => e[0] <= t);
+  if (events.length === playing.painted) return;
+  playing.painted = events.length;
+  shownScreen = null;
+  screen.replaceChildren(...paint(events.map((e) => e[2]).join("")));
 }
 const press = (k) => on && ask("press", on, k).then(draw);
 const type = (t) => on && t && ask("type", on, t).then(draw);
-async function draw() {
+// One round at a time. What was pressed or picked during a round gets one more.
+let drawing = null, again = false;
+function draw() {
+  again = true;
+  return drawing ||= (async () => {
+    try { while (again) { again = false; await look(); } } finally { drawing = null; }
+  })();
+}
+async function look() {
   const r = await ask("sessions");
-  if (!r || !r.ok) { screen.textContent = "This address has no key, or an old one."; return; }
+  if (!r || !r.ok) { shownScreen = null; if (playing) playing.painted = -1; screen.textContent = "This address has no key, or an old one."; return; }
   const all = JSON.parse(r.text);
   if (!all.some((s) => s.name === on)) on = all[0] && all[0].name;
   // The phone app is told how each stands, to notify of it.
   if (globalThis.HsmApp) HsmApp.sessions(all.map((s) => [s.name, s.state || "", s.prompt || "", s.desktop_idle_ms ?? -1].join("\t")).join("\n"));
-  list.replaceChildren(...all.map((s) => { const b = document.createElement("button"); b.textContent = s.name + (s.state ? " · " + s.state : ""); b.className = s.name === on ? "on" : ""; b.onclick = () => { on = s.name; playing = null; draw(); }; return b; }));
   const waiting = all.find((s) => s.name === on && s.state === "blocked" && s.prompt);
-  if (waiting && !playing) {
-    for (const action of ["Allow", "Deny"]) {
-      const b = document.createElement("button");
-      b.textContent = action;
-      b.onclick = async () => {
-        const reply = await ask("decide", waiting.name, action.toLowerCase() + ":" + waiting.prompt);
-        if (!reply?.ok) alert("The prompt changed or the reply was not confirmed.");
-        draw();
-      };
-      list.append(b);
+  const listed = JSON.stringify([all.map((s) => [s.name, s.state]), on, (!playing && waiting && waiting.prompt) || ""]);
+  if (listed !== shownList) {
+    shownList = listed;
+    list.replaceChildren(...all.map((s) => { const b = document.createElement("button"); b.textContent = s.name + (s.state ? " · " + s.state : ""); b.className = s.name === on ? "on" : ""; b.onclick = () => { on = s.name; playing = null; draw(); }; return b; }));
+    if (waiting && !playing) {
+      for (const action of ["Allow", "Deny"]) {
+        const b = document.createElement("button");
+        b.textContent = action;
+        b.onclick = async () => {
+          const reply = await ask("decide", waiting.name, action.toLowerCase() + ":" + waiting.prompt);
+          if (!reply?.ok) alert("The prompt changed or the reply was not confirmed.");
+          draw();
+        };
+        list.append(b);
+      }
     }
   }
-  const kept = await ask("clips");
-  if (kept && kept.ok) clips.replaceChildren(...JSON.parse(kept.text).map((name) => { const b = document.createElement("button"); b.textContent = "▶ " + name; b.className = playing && playing.name === name ? "on" : ""; b.onclick = () => play(name); return b; }));
+  // The clips change rarely: they are asked for at first, after one is picked and every tenth round.
+  if (clipWait-- <= 0) {
+    const kept = await ask("clips");
+    if (kept && kept.ok) { clipText = kept.text; clipWait = 9; }
+  }
+  const clipped = clipText && JSON.stringify([clipText, playing && playing.name]);
+  if (clipped !== shownClips) {
+    shownClips = clipped;
+    clips.replaceChildren(...JSON.parse(clipText).map((name) => { const b = document.createElement("button"); b.textContent = "▶ " + name; b.className = playing && playing.name === name ? "on" : ""; b.onclick = () => play(name); return b; }));
+  }
   if (playing) return frame();
-  const shown = on ? await ask("screen", on) : { text: "Nothing is kept." };
-  if (shown) screen.replaceChildren(...paint(shown.text));
+  const name = on;
+  const shown = name ? await ask("screen", name) : { text: "Nothing is kept." };
+  // Something else may have been picked while this was on its way.
+  if (!shown || playing || name !== on) return;
+  const painted = JSON.stringify([name, shown.text]);
+  if (painted === shownScreen) return;
+  shownScreen = painted;
+  screen.replaceChildren(...paint(shown.text));
 }
 const named = { Enter: "enter", Tab: "tab", Escape: "esc", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Backspace: "backspace", PageUp: "page-up", PageDown: "page-down" };
 keys.addEventListener("keydown", (e) => {
@@ -202,7 +236,7 @@ for (const k of ["enter", "esc", "tab", "up", "down", "ctrl-c"]) { const b = doc
 // The phone app: text shared to it is typed, and the screen can be shared out.
 globalThis.hsmShared = (t) => draw().then(() => type(t));
 if (globalThis.HsmApp) { const b = document.createElement("button"); b.textContent = "share"; b.onclick = () => HsmApp.share(screen.textContent); document.getElementById("more").append(b); }
-(linked ? play(linked) : Promise.resolve()).then(draw); setInterval(() => document.hidden || draw(), 700);
+(linked ? play(linked) : Promise.resolve()).then(draw); setInterval(() => document.hidden || drawing || draw(), 700);
 </script>
 "##
 
@@ -330,28 +364,81 @@ priv fn wait_on(line: i32, on: bool) needs { std.sys.Net, std.os.Libc } {
     let _ = std.os.into_raw(move fd)
 }
 
-priv fn serve_one(line: i32, key: [u8], mut invite: Invitation, mut answered: Vec<(u64, str)>) needs { Visit, std.sys.Random } {
-    wait_on(line, false)
-    let got = std.bytes.Bytes.with_capacity(MOST_REQUEST)
-    let until = std.sys.Clock.wall().ns + 3_000_000_000
-    let asked: Option<Request> = .None
-    while asked is .None && got.len() < MOST_REQUEST && std.sys.Clock.wall().ns < until {
-        let fd: std.os.Fd = std.os.from_raw(line)
-        let more = try std.sys.Net.recv_upto(fd, mut got, MOST_REQUEST - got.len())
-        let _ = std.os.into_raw(move fd)
-        match more {
-            .Ok(n) => { if n == 0 { break } },
-            .Err(_) => std.sys.Clock.sleep(std.time.millis(5)),
-        }
-        asked = request(std.text.from_utf8_lossy(got.view_of()))
-    }
-    let .Some(r) = asked else { return }
+/// A connection whose request has not all come yet.
+priv struct Waiting { line: i32, got: std.bytes.Bytes, until: i64 }
+
+/// One wait takes sixteen descriptors, and one is the door. When more are
+/// waiting, the one that has waited longest makes room.
+priv const MOST_WAITING: u64 = 15u64
+priv const REQUEST_NS: i64 = 3_000_000_000i64
+
+priv fn send_answer(line: i32, r: view Request, key: [u8], mut invite: Invitation, mut answered: Vec<(u64, str)>) needs { Visit, std.sys.Random } {
     let (status, kind, body) = answer(r, key, mut invite, mut answered)
     let reply = "HTTP/1.1 $status\r\ncontent-type: $kind\r\ncontent-length: ${body.len()}\r\ncache-control: no-store\r\nreferrer-policy: no-referrer\r\nconnection: close\r\n\r\n$body"
     wait_on(line, true)
     let fd: std.os.Fd = std.os.from_raw(line)
     let _ = try std.sys.Net.send(fd, std.bytes.of_str(reply).view_of())
     let _ = std.os.into_raw(move fd)
+}
+
+/// Reads what has come on `w` and answers once the request is whole. True when
+/// there is no more to do with it.
+priv fn heard(mut w: Waiting, key: [u8], mut invite: Invitation, mut answered: Vec<(u64, str)>) -> bool needs { Visit, std.sys.Random } {
+    let fd: std.os.Fd = std.os.from_raw(w.line)
+    let more = try std.sys.Net.recv_upto(fd, mut w.got, MOST_REQUEST - w.got.len())
+    let _ = std.os.into_raw(move fd)
+    let ended = match more { .Ok(n) => n == 0u64, .Err(e) => !(e.kind is .WouldBlock) }
+    if request(std.text.from_utf8_lossy(w.got.view_of())) is .Some(r) {
+        send_answer(w.line, r, key, mut invite, mut answered)
+        return true
+    }
+    ended || w.got.len() >= MOST_REQUEST
+}
+
+/// Takes `line`, which has just come, to wait for its request.
+priv fn let_in(mut waiting: Vec<Waiting>, line: i32, now: i64) needs { std.sys.Net, std.os.Libc } {
+    wait_on(line, false)
+    if waiting.len() >= MOST_WAITING {
+        if waiting.try_remove(0u64) is .Some(oldest) { leave(oldest.line) }
+    }
+    waiting.push(Waiting { line, got: std.bytes.Bytes.new(), until: now + REQUEST_NS })
+}
+
+/// Waits once for the door or for any connection, and answers whoever has asked.
+/// A connection that says nothing, as a browser opens ahead of need, holds up
+/// nobody else; it is closed after three seconds.
+priv fn serve_round(door: std.os.Fd, mut waiting: Vec<Waiting>, key: [u8], mut invite: Invitation, mut answered: Vec<(u64, str)>) needs { Visit, std.sys.Random } {
+    let listener = door.borrow().raw_fd()
+    let fds: Vec<i32> = [listener]
+    let wants: Vec<bool> = [false]
+    let soonest: i64 = 0
+    for i in 0u64..waiting.len() {
+        fds.push(waiting[i].line)
+        wants.push(false)
+        if soonest == 0i64 || waiting[i].until < soonest { soonest = waiting[i].until }
+    }
+    let ms: i32 = if soonest == 0i64 { -1i32 } else { (std.num.max(0i64, soonest - std.sys.Clock.wall().ns) / 1_000_000i64 + 1i64).to_i32() }
+    let came = wait(fds.view_of(), wants.view_of(), ms)
+    let now = std.sys.Clock.wall().ns
+    // From the last, so that those before keep their places.
+    let i = waiting.len()
+    while i > 0u64 {
+        i -= 1u64
+        let done = came[i + 1u64] != 0i16 && heard(mut waiting[i], key, mut invite, mut answered)
+        if done || now >= waiting[i].until {
+            let _ = try std.sys.Net.close(std.os.from_raw(waiting[i].line))
+            let _ = waiting.try_remove(i)
+        }
+    }
+    if came[0] != 0i16 {
+        let arrived = try std.sys.Net.accept(door)
+        match move arrived {
+            .Ok(line) => {
+                let_in(mut waiting, std.os.into_raw(move line), now)
+            },
+            .Err(_) => std.sys.Clock.sleep(std.time.millis(100)),
+        }
+    }
 }
 
 /// The key of this machine, made once and kept from others.
@@ -408,16 +495,9 @@ priv fn serve_http(listen: str, pair: bool, extra: str) needs { Visit, std.sys.S
     if std.sys.Stdio.is_tty(1) && qr_text(url) is .Some(code) { let _ = try std.sys.Stdio.write_out(code) }
     if !listen.starts_with("127.") { let _ = try std.sys.Stdio.write_out("What is shown and typed is sealed with the key above; the page itself is not, so use it on a network you trust.\n") }
     let asked: Vec<(u64, str)> = []
+    let waiting: Vec<Waiting> = []
     while true {
-        let came = try std.sys.Net.accept(door)
-        match move came {
-            .Ok(line) => {
-                let raw = std.os.into_raw(move line)
-                serve_one(raw, key.view_of(), mut invite, mut asked)
-                let _ = try std.sys.Net.close(std.os.from_raw(raw))
-            },
-            .Err(_) => std.sys.Clock.sleep(std.time.millis(100)),
-        }
+        serve_round(door, mut waiting, key.view_of(), mut invite, mut asked)
     }
     let _ = try std.sys.Net.close(move door)
 }
