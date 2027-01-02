@@ -4,10 +4,13 @@ namespace keep
 /// counts what it asks for and builds.
 priv const PAGE_HARNESS: str = r##"
 const counts = { sessions: 0, clips: 0, screen: 0, clip: 0 }, built = { list: 0, clips: 0, screen: 0, more: 0 };
-const element = (id) => ({ id, value: "", textContent: "", style: {}, append() {}, addEventListener() {}, replaceChildren() { built[id]++; } });
+const element = (id) => ({ id, value: "", textContent: "", style: {}, append() {}, addEventListener() {}, replaceChildren(...kids) { built[id]++; this.shown = kids.map((k) => k.textContent).join(""); } });
 const elements = {};
 const documentStub = { hidden: false, getElementById: (id) => elements[id] ||= element(id), createElement: () => element("new") };
 let tick = null;
+const clock = Date.now;
+let ahead = 0;
+Date.now = () => clock() + ahead;
 const page = new Function("document", "location", "setInterval", "alert", SCRIPT + "\nreturn { draw, play, answer(f) { ask = f; } };")(
   documentStub, { hash: "" }, (f) => { tick = f; }, () => {});
 let text = "one", hold = null;
@@ -16,7 +19,9 @@ page.answer(async (op) => {
   if (hold) await hold;
   if (op === "sessions") return { ok: true, text: JSON.stringify([{ name: "a", state: "working", quiet_ms: counts.sessions }]) };
   if (op === "clips") return { ok: true, text: '["c.cast"]' };
-  if (op === "clip") return { ok: true, text: '{"version":2}\n[0,"o","x"]\n[0,"o","y"]\n' };
+  // The second piece of this clip finishes a colour the first one began; the new
+  // size between them, which other recorders write, is nothing to show.
+  if (op === "clip") return { ok: true, text: '{"version":2}\n[0,"o","x\\u001b[3"]\n[0,"r","90x30"]\n[0,"o","1my"]\n[100,"o","z"]\n' };
   return { ok: true, text };
 });
 const settle = () => new Promise((done) => setImmediate(done));
@@ -39,6 +44,14 @@ const show = (what) => console.log(what, JSON.stringify(counts), JSON.stringify(
   await page.play("c.cast");
   for (let i = 0; i < 3; i++) await page.draw();
   show("clip");
+  const seen = [elements.screen.shown];
+  ahead = 200000;
+  await page.draw();
+  seen.push(elements.screen.shown);
+  await page.play("c.cast");
+  await page.draw();
+  seen.push(elements.screen.shown);
+  console.log("shown", JSON.stringify(seen));
 })();
 "##
 
@@ -61,7 +74,7 @@ test "the page builds only what changed, asks for clips rarely and runs one roun
         let .Some(out) = ran else { return }
         assert out.status is .Code(code) && code == 0
         let lines = std.text.split(std.text.trim(out.stdout), "\n")
-        assert lines.len() == 4u64
+        assert lines.len() == 5u64
         // Twenty-one rounds of a still screen.
         assert lines[0] == "still {\"sessions\":21,\"clips\":3,\"screen\":21,\"clip\":0} {\"list\":1,\"clips\":1,\"screen\":1,\"more\":0}"
         assert lines[1] == "changed {\"sessions\":22,\"clips\":3,\"screen\":22,\"clip\":0} {\"list\":1,\"clips\":1,\"screen\":2,\"more\":0}"
@@ -69,5 +82,63 @@ test "the page builds only what changed, asks for clips rarely and runs one roun
         assert lines[2] == "slow {\"sessions\":24,\"clips\":3,\"screen\":24,\"clip\":0} {\"list\":1,\"clips\":1,\"screen\":2,\"more\":0}"
         // A clip that has ended is painted once; the clip buttons show which plays.
         assert lines[3] == "clip {\"sessions\":27,\"clips\":4,\"screen\":24,\"clip\":1} {\"list\":1,\"clips\":2,\"screen\":3,\"more\":0}"
+        // Later output is added to what was there, and playing again starts anew.
+        assert lines[4] == "shown [\"xy\",\"xyz\",\"xy\"]"
+    }
+}
+
+/// Feeds the painter in pieces and moves the shared player both ways.
+priv const PLAYER_HARNESS: str = r##"
+const made = () => ({ value: "", textContent: "", style: {} });
+const parts = { input: made(), button: made(), output: made(), pre: made() };
+parts.pre.replaceChildren = (...kids) => { parts.pre.shown = kids.map((k) => [k.textContent, k.style.cssText || ""]); };
+const documentStub = { querySelector: (s) => parts[s], createElement: made };
+const pieces = ["ab\u001b[3", "1mred\u001b]0;ti", "tle\u001b", "\\\u001b(", "B\r\ncd", "\u001b[2J\u001b[He"];
+const cast = '{"version":2}\n' + pieces.map((p, i) => JSON.stringify([i, "o", p])).join("\n") + "\n";
+const { painter, paint } = new Function("document", "cast", SCRIPT + "\nreturn { painter, paint };")(documentStub, cast);
+const text = (spans) => JSON.stringify(spans.map((k) => [k.textContent, k.style.cssText || ""]));
+// What follows the clearing keeps every kind of piece on screen; the last one escapes an escape.
+const all = pieces.join("") + pieces.slice(0, 5).join("") + "\u001b\u001b[1mf";
+let cuts = 0;
+for (let i = 0; i <= all.length; i++) {
+  const cut = painter();
+  cut.feed(all.slice(0, i));
+  cut.feed(all.slice(i));
+  if (text(cut.spans()) !== text(paint(all))) cuts++;
+}
+console.log("cuts", cuts);
+// Forwards, back and forwards again: each time what a fresh read would show.
+let stale = 0;
+for (const t of [1, 2, 4, 5, 1, 0, 3, 5, 4]) {
+  parts.input.value = t;
+  parts.input.oninput();
+  if (JSON.stringify(parts.pre.shown) !== text(paint(pieces.slice(0, t + 1).join("")))) stale++;
+}
+console.log("stale", stale);
+console.log(JSON.stringify(parts.pre.shown));
+"##
+
+test "a recording is read once, in pieces, and anew after going back" {
+    provide { std.sys.Host } {
+        let page = "$PAINT\n$PLAYBACK"
+        let closed: Option<u64> = try std.text.find(page, "</script>")
+        let to = closed ?? 0u64
+        assert to > 0u64
+        let script = std.json.encode(page[0u64..to].clone())
+        let file = std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "keep-player-test-${std.sys.Clock.wall().ns}.js")
+        std.sys.Fs.write(file, std.bytes.of_str("const SCRIPT = $script;\n$PLAYER_HARNESS"))?
+        let cmd = std.sys.command("node")
+        std.sys.arg(mut cmd, file)
+        let ran: Option<std.sys.Output> = try std.sys.Process.run_status(cmd)
+        std.sys.Fs.remove(file)?
+        // Without node there is nothing to run the page with.
+        let .Some(out) = ran else { return }
+        assert out.status is .Code(code) && code == 0
+        let lines = std.text.split(std.text.trim(out.stdout), "\n")
+        assert lines.len() == 3u64
+        assert lines[0] == "cuts 0"
+        assert lines[1] == "stale 0"
+        // Where the moves ended: the title and the charset choice left no mark.
+        assert lines[2] == "[[\"ab\",\"\"],[\"red\",\"color:#cd3131;\"],[\"\\n\",\"\"],[\"cd\",\"color:#cd3131;\"]]"
     }
 }

@@ -19,16 +19,19 @@ const events = cast.trimEnd().split("\n").slice(1).map(line => JSON.parse(line))
 const range = document.querySelector("input"), play = document.querySelector("button");
 const duration = events.at(-1)?.[0] ?? 0;
 range.max = duration;
-let at = 0, start, timer, drawn = -1;
+let at = 0, start, timer, drawn = 0, term;
 function draw(seconds) {
   at = Math.min(seconds, duration);
   range.value = at;
   document.querySelector("output").textContent = at.toFixed(1) + " / " + duration.toFixed(1) + " s";
   let n = 0;
   while (n < events.length && events[n][0] <= at) ++n;
-  if (n !== drawn) {
+  if (n !== drawn || !term) {
+    // Only what is new is read; going back starts the screen anew.
+    if (!term || n < drawn) { term = painter(); drawn = 0; }
+    term.feed(events.slice(drawn, n).map(e => e[2]).join(""));
     drawn = n;
-    document.querySelector("pre").replaceChildren(...paint(events.slice(0,n).map(e => e[2]).join("")));
+    document.querySelector("pre").replaceChildren(...term.spans());
   }
   if (at >= duration) stop();
 }
