@@ -123,17 +123,17 @@ priv fn bt_block_row(p: BtPaneEntry, row: u64) -> Option<u64> {
 
 /// The block under the pointer is the one whose badges show.
 priv fn bt_block_point(mut app: BtApp, wi: u64, x: f32, y: f32, now: u64) {
-    let bounds: LyRect = bt_ws_bounds(app.wins[wi].model)
+    let bounds: ui.Rect = bt_ws_bounds(app.wins[wi].model)
     let res: LyLayoutResult = ly_compute_rects(app.wins[wi].model.ws, bounds, bt_gap(app.wins[wi].model.cfg))
     let hit: Option<LyPaneRect> = bt_hit_pane(res.panes.view_of(), x, y)
-    let blocked = app.wins[wi].pane_drag_active || app.wins[wi].moving is .Some(_)
+    let blocked = app.wins[wi].pane_buttons_down != 0u8 || app.wins[wi].moving is .Some(_)
         || bt_hit_divider(res.dividers.view_of(), x, y) is .Some(_)
     bt_grip_point(mut app.wins[wi].model, if blocked { .None } else { hit }, x, y, now)
     if !app.wins[wi].model.cfg.command_blocks { return }
     for pi in 0u64..app.wins[wi].model.panes.len() {
         let pointed: Option<u64> = .None
         if hit is .Some(at) && at.pane == app.wins[wi].model.panes[pi].id {
-            let body: LyRect = bt_body(app.wins[wi].model, at)
+            let body: ui.Rect = bt_body(app.wins[wi].model, at)
             let ch: f32 = app.wins[wi].model.panes[pi].state.metrics.cell_h
             let top: f32 = body.y + app.wins[wi].model.panes[pi].state.metrics.pad_y
             if y >= top && ch > 0.0 { pointed = bt_block_row(app.wins[wi].model.panes[pi], ((y - top) / ch).to_u64()) }
@@ -215,7 +215,7 @@ priv fn bt_tsp_press(mut state: ui.terminal.PaneState, line: u64, col: u64, now:
 priv fn bt_block_press(mut app: BtApp, win_id: u64, at: LyPaneRect, x: f32, y: f32, now_ns: u64, mux: view BtMux) -> bool needs { ui.WindowHost, pty.PtySys, std.os.Libc, std.Log } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     let .Some(pi) = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), at.pane) else { return false }
-    let body: LyRect = bt_body(app.wins[wi].model, at)
+    let body: ui.Rect = bt_body(app.wins[wi].model, at)
     let ch: f32 = app.wins[wi].model.panes[pi].state.metrics.cell_h
     let top: f32 = body.y + app.wins[wi].model.panes[pi].state.metrics.pad_y
     if y < top || !(ch > 0.0) { return false }

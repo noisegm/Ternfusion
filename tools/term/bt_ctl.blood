@@ -264,7 +264,7 @@ priv fn bt_pane_rows(app: BtApp, include_quick: bool) -> Vec<BtListed> {
     let out: Vec<BtListed> = Vec.new<BtListed>()
     for wi in 0u64..app.wins.len() {
         if !include_quick && app.wins[wi].model.is_quick { continue }
-        let here: LyRect = bt_ws_bounds(app.wins[wi].model)
+        let here: ui.Rect = bt_ws_bounds(app.wins[wi].model)
         for t in 0u64..app.wins[wi].model.ws.tabs.len() {
             let shown: bool = t == app.wins[wi].model.ws.active
             let placed: LyLayoutResult = bt_tab_rects(app.wins[wi].model.ws.tabs[t], here, bt_gap(app.wins[wi].model.cfg))
@@ -283,7 +283,7 @@ priv fn bt_pane_rows(app: BtApp, include_quick: bool) -> Vec<BtListed> {
                     said: match report { .Some(r) => r.said.clone(), .None => "" },
                     zoomed: app.wins[wi].model.ws.tabs[t].zoomed == .Some(pid),
                 }
-                if front { let at: LyRect = bt_front_rect(here); row.x = at.x.to_u64(); row.y = at.y.to_u64(); row.w = at.w.to_u64(); row.h = at.h.to_u64() }
+                if front { let at: ui.Rect = bt_front_rect(here); row.x = at.x.to_u64(); row.y = at.y.to_u64(); row.w = at.w.to_u64(); row.h = at.h.to_u64() }
                 for r in placed.panes {
                     if !front && r.pane == pid { row.x = r.rect.x.to_u64(); row.y = r.rect.y.to_u64(); row.w = r.rect.w.to_u64(); row.h = r.rect.h.to_u64() }
                 }
@@ -295,7 +295,7 @@ priv fn bt_pane_rows(app: BtApp, include_quick: bool) -> Vec<BtListed> {
 }
 
 /// Where the panes of a tab lie, shown or not.
-priv fn bt_tab_rects(tab: LyTab, bounds: LyRect, gap: f32) -> LyLayoutResult {
+priv fn bt_tab_rects(tab: LyTab, bounds: ui.Rect, gap: f32) -> LyLayoutResult {
     let nodes: Vec<LyNode> = Vec.new<LyNode>()
     for n in tab.nodes { nodes.push(n) }
     let tabs: Vec<LyTab> = Vec.new<LyTab>()
@@ -404,7 +404,7 @@ priv fn bt_drop_into(mut app: BtApp, wi: u64, pane: PaneId, paths: [str], mux: v
 
 /// Files were dragged from the Finder onto a window: their names go to the pane
 /// under them, else to the one with the keyboard.
-priv fn bt_take_drop(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_take_drop(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let got: Vec<str> = web.dropped(app.wins[wi].sh.host_handle())
     if got.len() < 2u64 { return }
@@ -416,7 +416,7 @@ priv fn bt_take_drop(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) 
 
 /// What was dropped above the panes opens as blocks; on a pane, its names are
 /// put at that pane's prompt, which is how an agent is given a file.
-priv fn bt_dropped_at(mut app: BtApp, wi: u64, x: f32, y: f32, paths: [str], mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_dropped_at(mut app: BtApp, wi: u64, x: f32, y: f32, paths: [str], mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let win_id: u64 = app.wins[wi].model.win_id
     if y < bt_ws_bounds(app.wins[wi].model).y {
         let look: str = bt_beside_me("look")
@@ -547,7 +547,7 @@ priv fn bt_picture(mut app: BtApp, wi: u64, full: str, now_ns: u64) -> bool need
     ok
 }
 
-priv fn bt_ctl_words(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_words(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let (words, program) = bt_split_words(asked.words.view_of())
     if words.is_empty() { return bt_refuse(BT_CTL_HELP) }
     let verb: str = words.try_remove(0u64) ?? ""
@@ -1186,7 +1186,7 @@ priv fn bt_ctl_words(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64)
         },
         // What the widget bar shows, and where each of its things is.
         "widgets" => {
-            let bounds: LyRect = bt_ws_bounds(app.wins[wi].model)
+            let bounds: ui.Rect = bt_ws_bounds(app.wins[wi].model)
             let y: f32 = bounds.y + bounds.h + bt_gap(app.wins[wi].model.cfg) + BT_WIDGETS_H_PT / 2.0
             let out: str = ""
             for (text, _, middle) in bt_widget_items(app.wins[wi].model) { out.push("${middle.to_i32()} ${y.to_i32()} $text\n") }
@@ -1207,7 +1207,7 @@ priv fn bt_ctl_words(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64)
             if went is .Ok(out) && out.status is .Code { code } && code == 0 { bt_done("registered\n") } else { bt_refuse("macOS did not take the registration") }
         },
         "bounds" => {
-            let r: LyRect = bt_ws_bounds(app.wins[wi].model)
+            let r: ui.Rect = bt_ws_bounds(app.wins[wi].model)
             bt_done("${r.x.to_i64()} ${r.y.to_i64()} ${r.w.to_i64()} ${r.h.to_i64()}\n")
         },
         // The height in the window of the middle of a row of the pane with the keyboard.
@@ -1216,7 +1216,7 @@ priv fn bt_ctl_words(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64)
             let pane: PaneId = ly_active_pane(app.wins[wi].model.ws) ?? return bt_refuse("there is no pane")
             let pi: u64 = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), pane) ?? return bt_refuse("there is no pane")
             let at: LyPaneRect = LyPaneRect { pane, rect: bt_pane_rect_for(app.wins[wi].model, pane) }
-            let body: LyRect = bt_body(app.wins[wi].model, at)
+            let body: ui.Rect = bt_body(app.wins[wi].model, at)
             let metrics = app.wins[wi].model.panes[pi].state.metrics
             bt_done("${(body.y + metrics.pad_y + (n.to_f32() + 0.5) * metrics.cell_h).to_i64()}\n")
         },
@@ -1396,7 +1396,7 @@ priv fn bt_ctl_words(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64)
     }
 }
 
-priv fn bt_ctl_session(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_session(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let verb: str = if words.is_empty() { "list" } else { words[0u64].clone() }
     let name: str = if words.len() > 1u64 { words[1u64].clone() } else { "" }
     let wi: u64 = bt_find_win_idx(app.wins.view_of(), win_id) ?? return bt_refuse("there is no window")
@@ -1424,7 +1424,7 @@ priv fn bt_ctl_session(mut app: BtApp, win_id: u64, words: [str], mux: view BtMu
     match went { .Ok(_) => bt_done(""), .Err(why) => bt_refuse(why.clone()) }
 }
 
-priv fn bt_ctl_theme(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_theme(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let verb: str = if words.is_empty() { "list" } else { words[0u64].clone() }
     let name: str = if words.len() > 1u64 { words[1u64].clone() } else { "" }
     match verb {
@@ -1502,15 +1502,15 @@ priv fn bt_ctl_theme(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux,
         "colors" => {
             let wi: u64 = bt_find_win_idx(app.wins.view_of(), win_id) ?? return bt_refuse("there is no window")
             let pi: u64 = bt_active_index(app, wi) ?? return bt_refuse("there is no pane")
-            let bg: ui.terminal.Srgb = app.wins[wi].model.panes[pi].state.theme.bg
-            let fg: ui.terminal.Srgb = app.wins[wi].model.panes[pi].state.theme.fg
+            let bg: vt.Rgb = app.wins[wi].model.panes[pi].state.theme.bg
+            let fg: vt.Rgb = app.wins[wi].model.panes[pi].state.theme.fg
             let out: str = "background ${bg.r} ${bg.g} ${bg.b}\nforeground ${fg.r} ${fg.g} ${fg.b}\n"
             // A CSS theme names more than the two, so say what came of it.
             let custom = !app.wins[wi].model.panes[pi].pane_theme.is_empty()
             let sheet: str = if custom { app.wins[wi].model.panes[pi].pane_sheet.clone() } else { app.wins[wi].model.cfg.theme_colors.clone() }
             if !bt_css_vars(sheet).is_empty() || !bt_css_base(sheet).is_empty() {
                 let t: ui.terminal.Theme = app.wins[wi].model.panes[pi].state.theme
-                let accent: ui.terminal.Srgb = bt_themed(ChPalette { bg, fg, is_dark: bt_srgb_is_dark(bg), focused: true }, t, sheet).accent
+                let accent: vt.Rgb = bt_themed(ChPalette { bg, fg, is_dark: bt_srgb_is_dark(bg), focused: true }, t, sheet).accent
                 out.push("cursor ${t.cursor.r} ${t.cursor.g} ${t.cursor.b}\nselection ${t.selection_bg.r} ${t.selection_bg.g} ${t.selection_bg.b}\nred ${t.ansi[1u64].r} ${t.ansi[1u64].g} ${t.ansi[1u64].b}\naccent ${accent.r} ${accent.g} ${accent.b}\n")
             }
             bt_done(out)
@@ -1550,7 +1550,7 @@ priv fn bt_ctl_listen(mut app: BtApp) needs { ui.WindowHost, std.sys.Fs, std.sys
 }
 
 /// Answers whoever waits at the door.
-priv fn bt_ctl_serve(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_serve(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Unix, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if now_ns >= app.extra.next_ns { bt_follow_omp(mut app, mux, now_ns) }
     if now_ns >= app.extra.next_ns { bt_idle_tick(mut app, now_ns) }
     if app.extra.door < 0i32 { return }

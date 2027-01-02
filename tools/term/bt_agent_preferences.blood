@@ -89,7 +89,7 @@ priv fn bt_preferred_agent(cfg: BtConfig) -> str needs { std.sys.Env } {
 
 /// Native menus are presented between event batches, like the voice device
 /// chooser. Only a recognized selection can save a preference or open a pane.
-priv fn bt_show_preference_menu(mut app: BtApp, win_id: u64, menu: BtPreferenceMenu, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_show_preference_menu(mut app: BtApp, win_id: u64, menu: BtPreferenceMenu, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if app.is_headless { return }
     let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
     let options: Vec<str> = if menu == .Engine { bt_pref_engine_choices(app.cfg.agent_engine) } else { ["Shell", "Agent"] }
@@ -142,7 +142,7 @@ priv fn bt_mouse_focus(mut m: BtWinModel, x: f32, y: f32) -> bool {
 
 /// Try ordinary navigation first. To wrap, evaluate the same spatial
 /// scores from just beyond the opposite edge without cycling through panes.
-priv fn bt_focus_with_edge(mut m: BtWinModel, dir: NavDir, bounds: LyRect) -> bool {
+priv fn bt_focus_with_edge(mut m: BtWinModel, dir: NavDir, bounds: ui.Rect) -> bool {
     if ly_focus_dir(mut m.ws, dir, bounds) { return true }
     if m.cfg.tab_edge == "stay" || m.ws.front is .Some(_) || m.ws.active >= m.ws.tabs.len() { return false }
     if m.ws.tabs[m.ws.active].zoomed is .Some(_) { return false }
@@ -153,7 +153,7 @@ priv fn bt_focus_with_edge(mut m: BtWinModel, dir: NavDir, bounds: LyRect) -> bo
     if m.cfg.tab_edge != "wrap" { return false }
     let active = ly_active_pane(m.ws) ?? return false
     let placed = ly_compute_rects(m.ws, bounds, 0.0f32)
-    let src: Option<LyRect> = .None
+    let src: Option<ui.Rect> = .None
     for p in placed.panes { if p.pane == active { src = .Some(p.rect); break } }
     let origin = src ?? return false
     match dir {

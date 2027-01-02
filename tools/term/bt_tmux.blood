@@ -199,7 +199,7 @@ priv fn bt_tmux_resized(mut app: BtApp, mux_id: u64, mux: view BtMux) needs { pt
     for i in 0u64..app.extra.tmux.len() {
         if app.extra.tmux[i].gate_mux != mux_id { continue }
         let .Some(wi) = bt_find_win_idx(app.wins.view_of(), app.extra.tmux[i].win) else { return }
-        let room: LyRect = bt_ws_bounds(app.wins[wi].model)
+        let room: ui.Rect = bt_ws_bounds(app.wins[wi].model)
         let all: vt.GridSize = app.extra.tmux[i].cell.grid_for(room.w, room.h)
         app.extra.tmux[i].asked.push(.None)
         bt_tmux_send(mut app, mux_id, "refresh-client -C ${all.cols}x${all.rows}\n", mux)
@@ -390,7 +390,7 @@ priv fn bt_tmux_event(mut app: BtApp, win_id: u64, pane: PaneId, event: vt.TmuxC
         let gate_mux: u64 = app.wins[wi].model.panes[pi].mux_id
         let cell: ui.terminal.CellMetrics = bt_measure_metrics(app.wins[wi].sh, app.cfg, app.wins[wi].reg_face, app.is_headless)
         app.extra.tmux.push(BtTmux { win: win_id, gate: pane, gate_mux, cell })
-        let room: LyRect = bt_ws_bounds(app.wins[wi].model)
+        let room: ui.Rect = bt_ws_bounds(app.wins[wi].model)
         let size: vt.GridSize = cell.grid_for(room.w, room.h)
         let g: u64 = app.extra.tmux.len() - 1u64
         app.extra.tmux[g].asked.push(.None)

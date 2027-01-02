@@ -132,7 +132,7 @@ test "Blood renderer relayout preserves focus and pane identity at the configure
     let (ws, left) = ly_workspace_new()
     let .Some(right) = ly_split(mut ws, .Vertical) else { assert false; return }
     let .Some(bottom) = ly_split(mut ws, .Vertical) else { assert false; return }
-    let bounds = LyRect { x: 0.0, y: 0.0, w: 1000.0, h: 600.0 }
+    let bounds = ui.Rect { x: 0.0, y: 0.0, w: 1000.0, h: 600.0 }
     let _ = ly_focus_pane(mut ws, left)
     bt_close_and_relayout(mut ws, bottom, 3u64, bounds)
     assert ly_active_pane(ws) == .Some(left)

@@ -30,7 +30,7 @@ test "scrolled back, the command at the top of the view is the one meant" {
 }
 
 priv fn bt_width(ws: LyWorkspace, pane: PaneId) -> f32 {
-    let placed = ly_compute_rects(ws, LyRect { x: 0.0, y: 0.0, w: 900.0, h: 300.0 }, 0.0)
+    let placed = ly_compute_rects(ws, ui.Rect { x: 0.0, y: 0.0, w: 900.0, h: 300.0 }, 0.0)
     for r in placed.panes { if r.pane == pane { return r.rect.w } }
     0.0
 }

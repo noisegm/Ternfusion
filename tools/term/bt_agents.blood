@@ -209,7 +209,7 @@ priv fn bt_agent_words(words: [str]) -> Vec<str> needs { std.sys.Env } {
 }
 
 /// Runs a command in a new pane, which stays after it ends if `stay`.
-priv fn bt_run_beside(mut app: BtApp, win_id: u64, line: str, stay: bool, mux: view BtMux, now_ns: u64) -> Option<str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_run_beside(mut app: BtApp, win_id: u64, line: str, stay: bool, mux: view BtMux, now_ns: u64) -> Option<str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let before: u64 = app.next_mux_id
     bt_new_block(mut app, win_id, line, mux, now_ns)
     if app.next_mux_id == before { return .None }
@@ -249,7 +249,7 @@ priv fn bt_replaceable_shell(mut m: BtWinModel) -> Option<PaneId> {
 
 /// A new pane with the agent doing `words`. A chat is remembered as one, so that
 /// text for the agent finds it.
-priv fn bt_agent_open(mut app: BtApp, win_id: u64, words: [str], stay: bool, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_agent_open(mut app: BtApp, win_id: u64, words: [str], stay: bool, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if words.len() != 1 || words[0] != "chat" || stay {
         let all = bt_agent_words(words)
         let got = bt_run_beside(mut app, win_id, bt_login_line(all.view_of()), stay, mux, now_ns)
@@ -315,7 +315,7 @@ priv fn bt_agent_pane(app: BtApp, win_id: u64) -> Option<(u64, PaneId)> {
 
 /// Puts `text` in the agent's prompt, for the person to add to and send. With no
 /// agent at hand a chat is opened first.
-priv fn bt_to_agent(mut app: BtApp, win_id: u64, text: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_to_agent(mut app: BtApp, win_id: u64, text: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if bt_agent_pane(app, win_id) is .Some((wi, pane)) { bt_go_to(mut app, wi, pane, mux, now_ns) }
     else {
         bt_agent_open(mut app, win_id, ["chat"], false, mux, now_ns)
@@ -352,7 +352,7 @@ priv fn bt_give(mut app: BtApp, win_id: u64, pane: PaneId, text: str, mux: view 
 }
 
 /// The selection, else the last command and its output, with the folder.
-priv fn bt_send_selection(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_send_selection(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let .Some(pi) = bt_active_index(app, wi) else { return }
     let text: str = ""
@@ -422,7 +422,7 @@ priv fn bt_take_url(mut app: BtApp, win_id: u64, uri: str, screen: str, now_ns: 
 }
 
 /// Opens the file path that was last clicked, beside the pane, at its line.
-priv fn bt_follow_link(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_follow_link(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some((path, line, col)) = std.mem.replace(mut app.extra.link, .None) else { return }
     let win_id: u64 = bt_ctl_window(app) ?? return
     if path.starts_with("http://") || path.starts_with("https://") {
@@ -476,7 +476,7 @@ priv fn bt_valid_chat_link(url: str) -> bool {
     false
 }
 
-priv fn bt_chat_link(mut app: BtApp, win_id: u64, url: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_chat_link(mut app: BtApp, win_id: u64, url: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if !bt_valid_chat_link(url) { return .Err("a chat link is bterm://chat/AGENT/ID or tern://omp?session=ID") }
     bt_look_open(mut app, win_id, ["chat-link", url.clone()], mux, now_ns)
     .Ok(())
@@ -559,7 +559,7 @@ priv fn bt_deliver(mut app: BtApp, win_id: u64, pane: PaneId, mux: view BtMux, n
 
 /// `look` beside the terminal, told how to hand lines back to this program and,
 /// when the person asked for it, to fetch now and then.
-priv fn bt_look_open(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_look_open(mut app: BtApp, win_id: u64, words: [str], mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let all: Vec<str> = ["env", "HSM_BTERM=${bt_myself()}"]
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
         if ly_active_pane(app.wins[wi].model.ws) is .Some(pane) { all.push("HSM_PANE=$win_id.${ly_pane_raw(pane)}") }

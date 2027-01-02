@@ -101,7 +101,7 @@ priv fn bt_draw_side(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
                     .Some(tab) => {
                         v.on_click(if mine { BtMsg.SelectTab(tab) } else { BtMsg.SideSession(i) })
                         v.describe(0u8, if rows[i].note.is_empty() { rows[i].title.clone() } else { "${rows[i].title}, ${rows[i].note}" })
-                        let mark: Option<ui.terminal.Srgb> = match rows[i].mood { .Some(mood) => ch_mood_color(pal, mood), .None => .None }
+                        let mark: Option<vt.Rgb> = match rows[i].mood { .Some(mood) => ch_mood_color(pal, mood), .None => .None }
                         v.row("side_name", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                             if mark is .Some(c) {
                                 v.rect("side_mood", ui.Box { style: v.style(ui.Style { bg: .Some(ui.terminal.srgb_to_ui(c, 1.0)), radius: 3.5 }), w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 } })
@@ -123,7 +123,7 @@ priv fn bt_draw_side(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
 
 /// The pointer over the side list: the wheel steps through the tabs, and a list
 /// that hides comes out while the pointer is on it. True when the event is done.
-priv fn bt_side_event(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_side_event(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let wi: u64 = bt_find_win_idx(app.wins.view_of(), win_id) ?? return false
     if ev.kind == ui.engine.EV_MOVE {
         let px: f32 = ev.a.to_f32() / 16.0

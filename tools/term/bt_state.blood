@@ -280,7 +280,7 @@ priv fn bt_closed_menu(app: BtApp) -> str {
 }
 
 /// Reopens what `closed` lists as number `n`; false when there is none.
-priv fn bt_reopen_numbered(mut app: BtApp, win_id: u64, n: u64, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_reopen_numbered(mut app: BtApp, win_id: u64, n: u64, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if n == 0u64 || n > app.extra.closed.len() { return false }
     if app.extra.closed.try_remove(app.extra.closed.len() - n) is .Some(chosen) { app.extra.closed.push(chosen) }
     bt_reopen(mut app, win_id, mux, now_ns)
@@ -288,7 +288,7 @@ priv fn bt_reopen_numbered(mut app: BtApp, win_id: u64, n: u64, mux: view BtMux,
 }
 
 /// Window keys are independent of the numbered, most-recent-first tab history.
-priv fn bt_reopen_windows(mut app: BtApp, win_id: u64, keys: [str], json: bool, started: bool, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_reopen_windows(mut app: BtApp, win_id: u64, keys: [str], json: bool, started: bool, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let available: Vec<u64> = []
     for w in app.wins { if !w.model.is_quick { available.push(w.model.win_id) } }
     let wanted: Vec<u64> = []
@@ -384,7 +384,7 @@ priv fn bt_load_state(mut app: BtApp, restore: bool) needs { std.sys.Fs, std.Log
 }
 
 /// Makes the program or shell of one pane that is being brought back.
-priv fn bt_spawn_leaf(mut app: BtApp, win_id: u64, leaf: BtLeaf, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_spawn_leaf(mut app: BtApp, win_id: u64, leaf: BtLeaf, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     let mine: Vec<BtKept> = Vec.new<BtKept>()
     for i in 0u64..app.extra.alive.len() {
@@ -397,14 +397,15 @@ priv fn bt_spawn_leaf(mut app: BtApp, win_id: u64, leaf: BtLeaf, mux: view BtMux
     // `bt_spawn_pane` shows the first program waiting, so only this pane's waits.
     let rest: Vec<BtKept> = std.mem.replace(mut app.to_show, mine)
     let metrics: ui.terminal.CellMetrics = bt_measure_metrics(app.wins[wi].sh, app.cfg, app.wins[wi].reg_face, app.is_headless)
-    let room: LyRect = bt_ws_bounds(app.wins[wi].model)
-    let went: bool = bt_spawn_pane(mut app, win_id, leaf.pane, metrics.grid_for(room.w, room.h), leaf.cwd, "", true, mux, now_ns)
+    let room: ui.Rect = bt_ws_bounds(app.wins[wi].model)
+    let spawned: Result<(), str> = bt_spawn_pane(mut app, win_id, leaf.pane, metrics.grid_for(room.w, room.h), leaf.cwd, "", true, mux, now_ns)
     app.to_show = rest
-    went
+    if spawned is .Err(msg) { std.Log.log(.Warn, "bterm", msg, []) }
+    spawned is .Ok(_)
 }
 
 /// Adds saved tabs to a window and shows the last; how many were made.
-priv fn bt_build_tabs(mut app: BtApp, win_id: u64, tabs: [BtSavedTab], mux: view BtMux, now_ns: u64) -> u64 needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_build_tabs(mut app: BtApp, win_id: u64, tabs: [BtSavedTab], mux: view BtMux, now_ns: u64) -> u64 needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let made: u64 = 0u64
     for t in tabs {
         let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { break }
@@ -421,7 +422,7 @@ priv fn bt_build_tabs(mut app: BtApp, win_id: u64, tabs: [BtSavedTab], mux: view
 }
 
 /// Gives a window that was just opened the layout planned for it.
-priv fn bt_fill_window(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_fill_window(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(plan) = app.extra.plans.try_remove(0u64) else { return false }
     if bt_build_tabs(mut app, win_id, plan.tabs.view_of(), mux, now_ns) == 0u64 { return false }
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
@@ -452,7 +453,7 @@ priv fn bt_detach_tab(mut app: BtApp, win_id: u64, idx: u64, mux: view BtMux) ne
 }
 
 /// Reopens the tab or window closed last.
-priv fn bt_reopen(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_reopen(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(last) = app.extra.closed.try_pop() else { bt_set_toast(mut app, win_id, "Nothing was closed", now_ns); return }
     bt_write_closed(app)
     match move last {
@@ -470,7 +471,7 @@ priv fn bt_reopen(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) nee
 
 /// Shows session `name` in this window, starting it when there is none. The tabs
 /// of the session shown until now are written down and their programs run on.
-priv fn bt_switch_session(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_switch_session(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if app.extra.dir.is_empty() { return .Err("sessions are not kept here") }
     if !bt_session_name_ok(name) { return .Err("a session name has 1 to 40 characters and no /") }
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return .Err("there is no window") }
@@ -514,7 +515,7 @@ priv fn bt_rename_session(mut app: BtApp, win_id: u64, name: str) -> Result<(), 
 }
 
 /// Ends a session and its programs.
-priv fn bt_close_session(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_close_session(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if name == BT_MAIN_SESSION { return .Err("the main session stays") }
     let shown: bool = false
     if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) && app.wins[wi].model.session == name {
@@ -532,7 +533,7 @@ priv fn bt_close_session(mut app: BtApp, win_id: u64, name: str, mux: view BtMux
 }
 
 /// Promote the active quick tab into the current ordinary window, including all its splits.
-priv fn bt_keep_quick_tab(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_keep_quick_tab(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let target = bt_ctl_window(app) ?? return .Err("Open a regular window first")
     let quick = bt_find_quick_win_id(app.wins.view_of()) ?? return .Err("Open the quick terminal first")
     let wi = bt_find_win_idx(app.wins.view_of(), quick) ?? return .Err("The quick terminal closed")
@@ -541,7 +542,7 @@ priv fn bt_keep_quick_tab(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Resul
 }
 
 /// Moves a tab to window `to`, or to a new one. `keep` carries its programs over.
-priv fn bt_move_tab_to_window(mut app: BtApp, win_id: u64, idx: u64, to: Option<u64>, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_move_tab_to_window(mut app: BtApp, win_id: u64, idx: u64, to: Option<u64>, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return .Err("there is no window") }
     if idx >= app.wins[wi].model.ws.tabs.len() { return .Err("there is no such tab") }
     if to is .Some(other) && (other == win_id || bt_find_win_idx(app.wins.view_of(), other) is .None) { return .Err("there is no other window $other") }
@@ -574,7 +575,7 @@ priv fn bt_move_tab_to_window(mut app: BtApp, win_id: u64, idx: u64, to: Option<
 
 /// Takes a pane to a window, or to a session, that may not be shown: its program
 /// stays in `keep` and is attached where it arrives.
-priv fn bt_send_pane(mut app: BtApp, wi: u64, pane: PaneId, to_window: bool, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_send_pane(mut app: BtApp, wi: u64, pane: PaneId, to_window: bool, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let pi: u64 = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), pane) ?? return .Err("there is no such pane")
     let kept: str = app.wins[wi].model.panes[pi].kept.clone()
     if kept.is_empty() { return .Err("without keep its program cannot move") }

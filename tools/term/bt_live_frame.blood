@@ -31,6 +31,7 @@ priv fn bt_mux_share(mux: view BtMux) -> BtMux {
 pub fn bt_live_frame(host: u64, ev: ui.engine.HostEvent, slot: u64) -> u64 {
     if slot == 0u64 || (ev.kind != ui.engine.EV_RESIZE && ev.kind != ui.engine.EV_TICK) { return 0u64 }
     provide {
+        tls.Unaudited,
         std.sys.SystemEnv,
         std.sys.FsSys,
         std.sys.SystemFs,
@@ -62,7 +63,7 @@ pub fn bt_live_frame(host: u64, ev: ui.engine.HostEvent, slot: u64) -> u64 {
 
 /// One frame of a drag. Events that end a program or a window wait for the
 /// main loop, since the native code still holds the window here.
-priv fn bt_live_step(mut live: BtLive, host: u64, ev: ui.engine.HostEvent, now_ns: u64) -> u64 needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, ui.terminal.KittyTransferSys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_live_step(mut live: BtLive, host: u64, ev: ui.engine.HostEvent, now_ns: u64) -> u64 needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, ui.terminal.KittyTransferSys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let found: Option<u64> = .None
     for i in 0u64..live.app.wins.len() {
         if live.app.wins[i].sh.host_handle() == host { found = .Some(i) }

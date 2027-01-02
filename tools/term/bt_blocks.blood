@@ -138,7 +138,7 @@ priv fn bt_scroll_view(mut app: BtApp, win_id: u64, delta_lines: i64, mux: view 
 }
 
 /// Writes all the pane holds to a file and opens it in the editor beside it.
-priv fn bt_edit_scrollback(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_edit_scrollback(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let .Some(pi) = bt_active_index(app, wi) else { return }
     if !bt_make_state_dir(app.extra.dir) { return }
@@ -148,7 +148,7 @@ priv fn bt_edit_scrollback(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns:
 }
 
 /// The actions about a pane's commands, its view and its size.
-priv fn bt_exec_pane_action(mut app: BtApp, win_id: u64, action: BtAction, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_exec_pane_action(mut app: BtApp, win_id: u64, action: BtAction, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let .Some(pi) = bt_active_index(app, wi) else { return }
     if bt_nav_command(mut app, win_id, action) { return }

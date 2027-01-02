@@ -1,5 +1,14 @@
 namespace bterm
 
+priv fn limits_env(vars: Vec<(str, str)>) -> std.sys.EnvMap {
+    (try std.sys.EnvMap.from_in(.Exact, vars.view_of())).ok() ?? std.sys.EnvMap.empty()
+}
+
+priv fn limits_var(vars: Vec<(str, str)>, name: str) -> Option<str> {
+    for pair in vars { if pair.0 == name { return .Some(pair.1.clone()) } }
+    .None
+}
+
 test "tab sliders select the clicked tab and preserve independent launch budgets" {
     let m = cht_model()
     let menu = bt_tab_options(m, 0, true)
@@ -26,17 +35,17 @@ test "new shells inherit their own tab budgets while reattaches and other tabs r
     ws.tabs[0].ram_budget = 4
     assert ly_break_pane(mut ws)
     let vars: Vec<(str, str)> = []
-    provide { DmtShellEnv(vars.clone()) } {
+    provide { std.sys.Env.Fixed(limits_env(vars)) } {
         let direct = bt_launch_budgets(ws, a, [])
-        assert dmt_list_var(direct, "CARGO_BUILD_JOBS") == .Some("2")
-        assert dmt_list_var(direct, "GOMEMLIMIT") == .Some("4GiB")
-        assert dmt_list_var(direct, "NODE_OPTIONS") == .Some("--max-old-space-size=4096")
+        assert limits_var(direct, "CARGO_BUILD_JOBS") == .Some("2")
+        assert limits_var(direct, "GOMEMLIMIT") == .Some("4GiB")
+        assert limits_var(direct, "NODE_OPTIONS") == .Some("--max-old-space-size=4096")
         let fresh = bt_launch_budgets(ws, b, ["keep", "run", "fixture", "--"])
         for key in ["VECLIB_MAXIMUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"] {
-            assert dmt_list_var(direct, key) == .Some("2")
-            assert dmt_list_var(fresh, key) == .Some("2")
+            assert limits_var(direct, key) == .Some("2")
+            assert limits_var(fresh, key) == .Some("2")
         }
-        assert dmt_list_var(fresh, "GOMAXPROCS") == .Some("2")
+        assert limits_var(fresh, "GOMAXPROCS") == .Some("2")
         assert bt_launch_budgets(ws, b, ["keep", "run", "fixture"]).is_empty()
         assert bt_launch_budgets(ws, c, []).is_empty()
         assert bt_launch_budgets(ws, PaneId { raw: 0 }, []).is_empty()
@@ -48,13 +57,13 @@ test "launch budget defaults preserve inherited environment including empty over
     ws.tabs[0].cpu_budget = 4
     ws.tabs[0].ram_budget = 2
     let vars: Vec<(str, str)> = [("NODE_OPTIONS", ""), ("GOMAXPROCS", "1"), ("VECLIB_MAXIMUM_THREADS", "1"), ("OPENBLAS_NUM_THREADS", "")]
-    provide { DmtShellEnv(vars.clone()) } {
+    provide { std.sys.Env.Fixed(limits_env(vars)) } {
         let env = bt_launch_budgets(ws, pane, [])
-        assert dmt_list_var(env, "NODE_OPTIONS") is .None && dmt_list_var(env, "GOMAXPROCS") is .None
-        assert dmt_list_var(env, "VECLIB_MAXIMUM_THREADS") is .None
-        assert dmt_list_var(env, "OPENBLAS_NUM_THREADS") is .None
-        assert dmt_list_var(env, "RAYON_NUM_THREADS") == .Some("4")
-        assert dmt_list_var(env, "GOMEMLIMIT") == .Some("2GiB")
+        assert limits_var(env, "NODE_OPTIONS") is .None && limits_var(env, "GOMAXPROCS") is .None
+        assert limits_var(env, "VECLIB_MAXIMUM_THREADS") is .None
+        assert limits_var(env, "OPENBLAS_NUM_THREADS") is .None
+        assert limits_var(env, "RAYON_NUM_THREADS") == .Some("4")
+        assert limits_var(env, "GOMEMLIMIT") == .Some("2GiB")
     }
 }
 
@@ -108,7 +117,7 @@ test "restored scope stays distinct from tool hints and skips all attached keepe
     let leaves = bt_restore_tab(mut n.ws, back)
     let idx = n.ws.active
     assert n.ws.tabs[idx].scope_budget && n.ws.tabs[idx].cpu_budget == 2
-    provide { DmtShellEnv([]) } {
+    provide { std.sys.Env.Fixed(limits_env([])) } {
         assert bt_launch_budgets(n.ws, leaves[0].pane, []).is_empty()
     }
     let menu = bt_tab_options(n, idx, false)

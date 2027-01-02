@@ -1,111 +1,11 @@
-diff --git a/ops.blood b/ops.blood
-index 22c950f8a..c7bc8858b 100644
---- a/ops.blood
-+++ b/ops.blood
-@@ -387,6 +387,20 @@ priv fn op_shift_pinned_marks_down(mut s: Screen, from_abs: u64, n: u64) {
-     mk_shift_suffix_down(mut s.marks, from_abs, n, s.pages)
- }
-
-+/// Forget the prompt marks of the rows from `from_abs` on: what they marked has
-+/// been erased, and a command run now must not end where an old one did.
-+priv fn op_drop_marks_from(mut s: Screen, from_abs: u64) {
-+    let targets: Vec<Option<MarkTarget>> = Vec.new<Option<MarkTarget>>()
-+    for i in 0u64..s.marks.len() {
-+        let kept: Option<MarkTarget> = match s.marks.get(i) {
-+            .Some(mk) => if mk.abs_row < from_abs { .Some(MarkTarget { abs_row: mk.abs_row, col: mk.col, row_id: mk.row_id }) } else { .None },
-+            .None => .None,
-+        }
-+        targets.push(kept)
-+    }
-+    s.marks.remap(targets[0u64..targets.len()])
-+}
-+
- @inline(always)
- priv fn op_on_scroll_evict(mut s: Screen, evicted: u64) {
-     s.evicted_rows = wrap_add_u64(s.evicted_rows, evicted)
-@@ -1164,6 +1178,7 @@ priv fn op_erase_display(mut s: Screen, mode: u64, kind: EraseKind) {
-         }
-         r += 1u64
-     }
-+    if mode == 2u64 && (kind is .All) { op_drop_marks_from(mut s, s.live_abs_row(0u64)) }
- }
-
- /// Erase scrollback (`CSI 3 J`), leaving the live screen alone.
-@@ -3513,6 +3528,7 @@ priv fn op_dispatch_osc133(mut s: Screen, modes: Modes, mut sink: TermSink, rest
-     let semi2: u64 = find_byte(rest, 0u64, ';')
-     if semi2 != 1u64 { return }
-     let kind: u8 = rest[0u64]
-+    if kind == 'A' || kind == 'D' { tsp_clear(mut sink) }
-     if kind == 'A' && s.cursor.col > 0u64 && s.cursor.col != s.effective_left(modes) {
-         op_carriage_return(mut s, modes)
-         op_linefeed(mut s, modes, false)
-@@ -3521,6 +3537,11 @@ priv fn op_dispatch_osc133(mut s: Screen, modes: Modes, mut sink: TermSink, rest
-     let abs_row: u64 = s.live_abs_row(s.cursor.row)
-     let row_id: RowId = s.row_meta(abs_row).row_id()
-     let col: u64 = s.cursor.col
-+    // Change shape in stream order. A program's later DECSCUSR still wins.
-+    if modes.prompt_cursor && modes.screen is .Primary {
-+        if kind == 'A' || kind == 'B' { s.cursor.shape = .Bar }
-+        else if kind == 'C' { s.cursor.shape = .Block }
-+    }
-     if kind == 'A' {
-         s.semantic = .Prompt
-         s.invalidate_style_cache()
-@@ -4085,6 +4106,7 @@ priv fn term_apply_action(mut t: Terminal) {
-     match act {
-         .None => {},
-         .EnterAlt { save_cursor, clear_alt } => {
-+            tsp_buffer(mut t.sink.tsp, true)
-             if t.primary.pages.deferred_scroll > 0u64 { t.primary.flush_sb0_ring() }
-             if t.alt.pages.deferred_scroll > 0u64 { t.alt.flush_sb0_ring() }
-             if t.modes.screen is .Alternate {
-@@ -4144,6 +4166,7 @@ priv fn term_apply_action(mut t: Terminal) {
-             t.generation = wrap_add_u64(t.generation, 1u64)
-         },
-         .LeaveAlt { restore_cursor, clear_alt } => {
-+            tsp_buffer(mut t.sink.tsp, false)
-             if t.alt.pages.deferred_scroll > 0u64 { t.alt.flush_sb0_ring() }
-             if t.primary.pages.deferred_scroll > 0u64 { t.primary.flush_sb0_ring() }
-             if clear_alt {
-@@ -4240,7 +4263,7 @@ priv fn term_hard_reset(mut t: Terminal) {
-     t.alt.reflow_gen = next_alt_rg
-     t.primary.pages.decode_failures = prev_pri_df
-     let scheme: ColorScheme = t.modes.color_scheme
--    t.modes = Modes { color_scheme: scheme, ..Modes.default() }
-+    t.modes = Modes { color_scheme: scheme, prompt_cursor: t.modes.prompt_cursor, ..Modes.default() }
-     if t.palette.fg_override is .Some(_) {
-         t.sink.push_event(.PaletteChanged { target: .Foreground, color: .None })
-     }
-@@ -4254,6 +4277,8 @@ priv fn term_hard_reset(mut t: Terminal) {
-     }
-     t.palette.reset_all()
-     t.parser.reset()
-+    tsp_clear(mut t.sink)
-+    t.sink.tsp.alternate = false
-     t.sink.title_str = ""
-     t.sink.icon_str = ""
-     t.sink.cwd_str = ""
-diff --git a/modes.blood b/modes.blood
-index 1d7ca2abc..98f4404bf 100644
---- a/modes.blood
-+++ b/modes.blood
-@@ -265,6 +265,8 @@ pub struct Modes {
-     pub left_right_margin: bool,
-     pub cursor_visible: bool,
-     pub cursor_blink: bool,
-+    /// Host preference for OSC 133, independent of the program's cursor style.
-+    pub prompt_cursor: bool = false,
-     pub app_cursor: bool,
-     pub app_keypad: bool,
-     pub insert_mode: bool,
 diff --git a/feed.blood b/feed.blood
-index 671cc28aa..99beeca6c 100644
+index c9a68ac..df8f627 100644
 --- a/feed.blood
 +++ b/feed.blood
 @@ -35,12 +35,13 @@ priv fn feed_dcs_capture(kind: DcsKind) -> StrCapture {
      }
  }
-
+ 
 -/// Classify how an APC `str_kind` handles payload bytes (`2` Kitty, `7` Glyph, `0` ignore).
 +/// Classify how an APC `str_kind` handles payload bytes (`2` Kitty, `7` Glyph, `11` TSP, `0` ignore).
  @inline(always)
@@ -149,8 +49,147 @@ index 671cc28aa..99beeca6c 100644
          if p.str_kind == 2u8 {
              feed_dispatch_kitty_apc(mut s, modes, mut sink, pixel_size, p.str_buf.view_of())
          } else if p.str_kind == 7u8 {
+diff --git a/kitty/unicode.blood b/kitty/unicode.blood
+index efc5e35..8160888 100644
+--- a/kitty/unicode.blood
++++ b/kitty/unicode.blood
+@@ -308,8 +308,14 @@ pub fn kitty_row_has_placeholder(p: Page, cell_off: u64, cols: u64) -> bool {
+ /// no `U+10EEEE` placeholder cells.
+ pub fn kitty_scan_screen_placeholders(s: Screen, palette: Palette) -> Vec<KittyVirtualRun> {
+     let _ = palette.base_fg
+-    let out: Vec<KittyVirtualRun> = Vec.new<KittyVirtualRun>()
+-    let rows: u64 = s.rows
++    if s.rows == 0u64 { return [] }
++    kitty_scan_rows(s, s.viewport_abs_row(0u64), s.rows, [])
++}
++
++/// Scan contiguous buffer rows or a folded viewport. Runs use output coordinates.
++pub fn kitty_scan_rows(s: Screen, first: u64, count: u64, projected: [u64]) -> Vec<KittyVirtualRun> {
++    let out: Vec<KittyVirtualRun> = []
++    let rows = if projected.is_empty() { count } else { projected.len() }
+     let cols: u64 = s.cols
+     let total: u64 = s.pages.total_rows
+     if rows == 0u64 || cols == 0u64 || total == 0u64 {
+@@ -318,7 +324,7 @@ pub fn kitty_scan_screen_placeholders(s: Screen, palette: Palette) -> Vec<KittyV
+     if s.pages.cold_count == 0u64 {
+         let row_idx: u64 = 0u64
+         while row_idx < rows {
+-            let abs_r: u64 = s.viewport_abs_row(row_idx)
++            let abs_r: u64 = if projected.is_empty() { first + row_idx } else { projected[row_idx] }
+             if abs_r >= total { break }
+             let loc: RowLoc = s.pages.locate(abs_r)
+             let pid: u64 = loc.page_id.to_u64()
+@@ -331,7 +337,7 @@ pub fn kitty_scan_screen_placeholders(s: Screen, palette: Palette) -> Vec<KittyV
+     let cache: PageReadCache = cm_cache_new()
+     let row_idx: u64 = 0u64
+     while row_idx < rows {
+-        let abs_r: u64 = s.viewport_abs_row(row_idx)
++        let abs_r: u64 = if projected.is_empty() { first + row_idx } else { projected[row_idx] }
+         if abs_r >= total { break }
+         let loc: RowLoc = s.pages.locate(abs_r)
+         let pid: u64 = loc.page_id.to_u64()
+diff --git a/modes.blood b/modes.blood
+index 1d7ca2a..98f4404 100644
+--- a/modes.blood
++++ b/modes.blood
+@@ -265,6 +265,8 @@ pub struct Modes {
+     pub left_right_margin: bool,
+     pub cursor_visible: bool,
+     pub cursor_blink: bool,
++    /// Host preference for OSC 133, independent of the program's cursor style.
++    pub prompt_cursor: bool = false,
+     pub app_cursor: bool,
+     pub app_keypad: bool,
+     pub insert_mode: bool,
+diff --git a/ops.blood b/ops.blood
+index 8eb3f70..8eda22a 100644
+--- a/ops.blood
++++ b/ops.blood
+@@ -473,6 +473,20 @@ priv fn op_shift_pinned_marks_down(mut s: Screen, from_abs: u64, n: u64) {
+     mk_shift_suffix_down(mut s.marks, from_abs, n, s.pages)
+ }
+ 
++/// Forget the prompt marks of the rows from `from_abs` on: what they marked has
++/// been erased, and a command run now must not end where an old one did.
++priv fn op_drop_marks_from(mut s: Screen, from_abs: u64) {
++    let targets: Vec<Option<MarkTarget>> = Vec.new<Option<MarkTarget>>()
++    for i in 0u64..s.marks.len() {
++        let kept: Option<MarkTarget> = match s.marks.get(i) {
++            .Some(mk) => if mk.abs_row < from_abs { .Some(MarkTarget { abs_row: mk.abs_row, col: mk.col, row_id: mk.row_id }) } else { .None },
++            .None => .None,
++        }
++        targets.push(kept)
++    }
++    s.marks.remap(targets[0u64..targets.len()])
++}
++
+ @inline(always)
+ priv fn op_on_scroll_evict(mut s: Screen, evicted: u64) {
+     s.evicted_rows = wrap_add_u64(s.evicted_rows, evicted)
+@@ -1211,6 +1225,7 @@ priv fn op_erase_display(mut s: Screen, mode: u64, kind: EraseKind) {
+         }
+         r += 1u64
+     }
++    if mode == 2u64 && (kind is .All) { op_drop_marks_from(mut s, s.live_abs_row(0u64)) }
+ }
+ 
+ /// Erase scrollback (`CSI 3 J`), leaving the live screen alone.
+@@ -3573,6 +3588,7 @@ priv fn op_dispatch_osc133(mut s: Screen, modes: Modes, mut sink: TermSink, rest
+     let semi2: u64 = find_byte(rest, 0u64, ';')
+     if semi2 != 1u64 { return }
+     let kind: u8 = rest[0u64]
++    if kind == 'A' || kind == 'D' { tsp_clear(mut sink) }
+     if kind == 'A' && s.cursor.col > 0u64 && s.cursor.col != s.effective_left(modes) {
+         op_carriage_return(mut s, modes)
+         op_linefeed(mut s, modes, false)
+@@ -3581,6 +3597,11 @@ priv fn op_dispatch_osc133(mut s: Screen, modes: Modes, mut sink: TermSink, rest
+     let abs_row: u64 = s.live_abs_row(s.cursor.row)
+     let row_id: RowId = s.row_meta(abs_row).row_id()
+     let col: u64 = s.cursor.col
++    // Change shape in stream order. A program's later DECSCUSR still wins.
++    if modes.prompt_cursor && modes.screen is .Primary {
++        if kind == 'A' || kind == 'B' { s.cursor.shape = .Bar }
++        else if kind == 'C' { s.cursor.shape = .Block }
++    }
+     if kind == 'A' {
+         s.semantic = .Prompt
+         s.invalidate_style_cache()
+@@ -4148,6 +4169,7 @@ priv fn term_apply_action(mut t: Terminal) {
+     match act {
+         .None => {},
+         .EnterAlt { save_cursor, clear_alt } => {
++            tsp_buffer(mut t.sink.tsp, true)
+             if t.primary.pages.deferred_scroll > 0u64 { t.primary.flush_sb0_ring() }
+             if t.alt.pages.deferred_scroll > 0u64 { t.alt.flush_sb0_ring() }
+             if t.modes.screen is .Alternate {
+@@ -4193,6 +4215,7 @@ priv fn term_apply_action(mut t: Terminal) {
+             t.generation = wrap_add_u64(t.generation, 1u64)
+         },
+         .LeaveAlt { restore_cursor, clear_alt } => {
++            tsp_buffer(mut t.sink.tsp, false)
+             if t.alt.pages.deferred_scroll > 0u64 { t.alt.flush_sb0_ring() }
+             if t.primary.pages.deferred_scroll > 0u64 { t.primary.flush_sb0_ring() }
+             if clear_alt {
+@@ -4275,7 +4298,7 @@ priv fn term_hard_reset(mut t: Terminal) {
+     t.alt.reflow_gen = next_alt_rg
+     t.primary.pages.decode_failures = prev_pri_df
+     let scheme: ColorScheme = t.modes.color_scheme
+-    t.modes = Modes { color_scheme: scheme, ..Modes.default() }
++    t.modes = Modes { color_scheme: scheme, prompt_cursor: t.modes.prompt_cursor, ..Modes.default() }
+     if t.palette.fg_override is .Some(_) {
+         t.sink.push_event(.PaletteChanged { target: .Foreground, color: .None })
+     }
+@@ -4297,6 +4320,8 @@ priv fn term_hard_reset(mut t: Terminal) {
+     op_dispatch_osc104(mut t.sink, mut t.palette, false, b"")
+     t.palette.reset_all()
+     t.parser.reset()
++    tsp_clear(mut t.sink)
++    t.sink.tsp.alternate = false
+     t.sink.title_str = ""
+     t.sink.icon_str = ""
+     t.sink.cwd_str = ""
 diff --git a/parser.blood b/parser.blood
-index d0280e7e7..217839e20 100644
+index 64f8169..b982bc4 100644
 --- a/parser.blood
 +++ b/parser.blood
 @@ -177,7 +177,7 @@ pub struct Parser {
@@ -162,23 +201,9 @@ index d0280e7e7..217839e20 100644
      pub str_kind: u8,
      pub dcs_kind: DcsKind,
      pub tmux_exited: bool,
-diff --git a/terminal.blood b/terminal.blood
-index f11c40f0b..de778e46e 100644
---- a/terminal.blood
-+++ b/terminal.blood
-@@ -160,6 +160,9 @@ pub struct TermSink {
-     priv kitty_pending_request: Option<KittyTransferRequest>,
-     pub kitty: KittyGraphicsStore,
-     pub glyphs: GlyphGlossary,
-+    priv tsp: TspState = TspState {},
-+    pub tsp_enabled: bool = false,
-+    pub tsp_pending: Vec<(str, str, u64)> = [],
- }
-
- pub fn TermSink.new() -> TermSink {
 diff --git a/table_layout.blood b/table_layout.blood
 new file mode 100644
-index 000000000..318fab719
+index 0000000..318fab7
 --- /dev/null
 +++ b/table_layout.blood
 @@ -0,0 +1,30 @@
@@ -212,9 +237,23 @@ index 000000000..318fab719
 +    }
 +    out
 +}
+diff --git a/terminal.blood b/terminal.blood
+index 617aa94..21a44de 100644
+--- a/terminal.blood
++++ b/terminal.blood
+@@ -171,6 +171,9 @@ pub struct TermSink {
+     priv kitty_pending_request: Option<KittyTransferRequest>,
+     pub kitty: KittyGraphicsStore,
+     pub glyphs: GlyphGlossary,
++    priv tsp: TspState = TspState {},
++    pub tsp_enabled: bool = false,
++    pub tsp_pending: Vec<(str, str, u64)> = [],
+ }
+ 
+ pub fn TermSink.new() -> TermSink {
 diff --git a/tsp.blood b/tsp.blood
 new file mode 100644
-index 0000000..4ef72e2
+index 0000000..744a794
 --- /dev/null
 +++ b/tsp.blood
 @@ -0,0 +1,1993 @@
@@ -546,11 +585,11 @@ index 0000000..4ef72e2
 +        if token == "em" { style.attrs = style.attrs | ATTR_ITALIC }
 +        if token == "strike" || token == "del" { style.attrs = style.attrs | ATTR_STRIKE }
 +        if token == "typo" { style.underline = .Dotted }
-+        if token == "accent" || token == "link" { style.fg = PackedColor.indexed(12u8) }
-+        if token == "success" || token == "ins" { style.fg = PackedColor.indexed(10u8) }
-+        if token == "warning" || token == "pending" { style.fg = PackedColor.indexed(11u8) }
-+        if token == "error" || token == "del" { style.fg = PackedColor.indexed(9u8) }
-+        if token == "info" { style.fg = PackedColor.indexed(14u8) }
++        if token == "accent" || token == "link" { style.fg = ui.tokens.PackedColor.indexed(12u8) }
++        if token == "success" || token == "ins" { style.fg = ui.tokens.PackedColor.indexed(10u8) }
++        if token == "warning" || token == "pending" { style.fg = ui.tokens.PackedColor.indexed(11u8) }
++        if token == "error" || token == "del" { style.fg = ui.tokens.PackedColor.indexed(9u8) }
++        if token == "info" { style.fg = ui.tokens.PackedColor.indexed(14u8) }
 +    }
 +    style
 +}
@@ -2211,49 +2250,3 @@ index 0000000..4ef72e2
 +    }
 +    state.session.seq = seq
 +}
-diff --git a/kitty/unicode.blood b/kitty/unicode.blood
---- a/kitty/unicode.blood
-+++ b/kitty/unicode.blood
-@@ -390,8 +390,14 @@
- /// no `U+10EEEE` placeholder cells.
- pub fn kitty_scan_screen_placeholders(s: Screen, palette: Palette) -> Vec<KittyVirtualRun> {
-     let _ = palette.base_fg
--    let out: Vec<KittyVirtualRun> = Vec.new<KittyVirtualRun>()
--    let rows: u64 = s.rows
-+    if s.rows == 0u64 { return [] }
-+    kitty_scan_rows(s, s.viewport_abs_row(0u64), s.rows, [])
-+}
-+
-+/// Scan contiguous buffer rows or a folded viewport. Runs use output coordinates.
-+pub fn kitty_scan_rows(s: Screen, first: u64, count: u64, projected: [u64]) -> Vec<KittyVirtualRun> {
-+    let out: Vec<KittyVirtualRun> = []
-+    let rows = if projected.is_empty() { count } else { projected.len() }
-     let cols: u64 = s.cols
-     let total: u64 = s.pages.total_rows
-     if rows == 0u64 || cols == 0u64 || total == 0u64 {
-@@ -400,7 +406,7 @@
-     if s.pages.cold_count == 0u64 {
-         let row_idx: u64 = 0u64
-         while row_idx < rows {
--            let abs_r: u64 = s.viewport_abs_row(row_idx)
-+            let abs_r: u64 = if projected.is_empty() { first + row_idx } else { projected[row_idx] }
-             if abs_r >= total { break }
-             let loc: RowLoc = s.pages.locate(abs_r)
-             let pid: u64 = loc.page_id.to_u64()
-@@ -413,7 +419,7 @@
-     let cache: PageReadCache = cm_cache_new()
-     let row_idx: u64 = 0u64
-     while row_idx < rows {
--        let abs_r: u64 = s.viewport_abs_row(row_idx)
-+        let abs_r: u64 = if projected.is_empty() { first + row_idx } else { projected[row_idx] }
-         if abs_r >= total { break }
-         let loc: RowLoc = s.pages.locate(abs_r)
-         let pid: u64 = loc.page_id.to_u64()
-diff --git a/protocol/osc_ext.blood b/protocol/osc_ext.blood
---- a/protocol/osc_ext.blood
-+++ b/protocol/osc_ext.blood
-@@ -663,3 +663,3 @@
-                 if k != i {
--                    let cur: KittyKv = fields[k]
-+                    let cur: KittyKv = fields[k].clone()
-                     kept.push(KittyKv { key: cur.key, value: cur.value })

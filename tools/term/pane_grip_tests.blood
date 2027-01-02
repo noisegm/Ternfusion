@@ -1,7 +1,7 @@
 namespace bterm
 
 test "pane grip keeps the wider discovery strip click-through" {
-    let r = LyRect { x: 90.0, y: 240.0, w: 480.0, h: 220.0 }
+    let r = ui.Rect { x: 90.0, y: 240.0, w: 480.0, h: 220.0 }
     assert bt_grip_zone(r, 330.0, 239.0) == .Hidden
     assert bt_grip_zone(r, 330.0, 240.0) == .Hot
     assert bt_grip_zone(r, 345.0, 245.0) == .Hot
@@ -71,7 +71,7 @@ test "reduced motion preserves pane tooltip delay without playing or scheduling 
 test "each split owns its grip at its own top center" {
     let (ws, first) = ly_workspace_new()
     let second = ly_split(mut ws, .Horizontal) ?? first
-    let rect = LyRect { x: 8.0, y: 40.0, w: 1008.0, h: 500.0 }
+    let rect = ui.Rect { x: 8.0, y: 40.0, w: 1008.0, h: 500.0 }
     let res = ly_compute_rects(ws, rect, 8.0)
     assert res.panes.len() == 2
     assert res.panes[0].pane == first && res.panes[1].pane == second
@@ -83,7 +83,7 @@ test "each split owns its grip at its own top center" {
 test "a stationary re-click resolves the current pane and ignores dividers and obscured panes" {
     let m = tt_model()
     let .Some(pane) = ly_active_pane(m.ws) else { assert false; return }
-    let rect = LyRect { x: 40.0, y: 50.0, w: 200.0, h: 120.0 }
+    let rect = ui.Rect { x: 40.0, y: 50.0, w: 200.0, h: 120.0 }
     let hit = LyPaneRect { pane, rect }
     bt_grip_point(mut m, .Some(hit), 140.0, 54.0, 50u64)
     assert m.grip_hot && m.grip == .Some(pane)

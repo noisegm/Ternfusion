@@ -94,7 +94,7 @@ priv const BT_CLOSE_SESSION: str = "Close a session and end its programs. Its na
 priv const BT_GAPS: str = "Gap between panes, in points (0 to 32): "
 
 /// The questions of `bt_prompt` that `bt_prompted` does not know.
-priv fn bt_prompted_more(mut app: BtApp, wi: u64, query: str, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_prompted_more(mut app: BtApp, wi: u64, query: str, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let asks: str = ""
     for (_, prefix) in BT_TOOL_QUESTIONS { if query.starts_with(prefix) { asks = prefix.clone() } }
     for a in [BT_GOING, BT_ASKING, BT_TO_SESSION, BT_TO_WINDOW, BT_TO_TAB, BT_CLOSE_SESSION, BT_GAPS] { if query.starts_with(a) { asks = a.clone() } }
@@ -154,7 +154,7 @@ priv fn bt_other_tab(ws: LyWorkspace, said: str) -> Option<u64> {
 
 /// A pane let go away from the panes: on a tab it joins that tab, and at the
 /// window's bottom edge it is parked. False when it is neither.
-priv fn bt_drop_outside(mut app: BtApp, win_id: u64, from: PaneId, bounds: LyRect, ev: ui.engine.HostEvent, x: f32, y: f32, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_drop_outside(mut app: BtApp, win_id: u64, from: PaneId, bounds: ui.Rect, ev: ui.engine.HostEvent, x: f32, y: f32, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     if y >= app.wins[wi].model.win_h - 12.0 {
         if !ly_focus_pane(mut app.wins[wi].model.ws, from) { return false }
@@ -179,7 +179,7 @@ priv fn bt_cd_line(dir: str, home: str) -> str {
     "cd -- ${desk.quoted(full)}\r"
 }
 
-priv fn bt_do(mut app: BtApp, win_id: u64, n: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_do(mut app: BtApp, win_id: u64, n: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let all: Vec<BtDo> = bt_do_list()
     if n >= all.len() { return }
     let name: str = all[n].name.clone()
@@ -283,7 +283,7 @@ priv fn bt_block_target(m: BtWinModel) -> (Option<PaneId>, SplitDir) {
     (at, dir)
 }
 
-priv fn bt_new_block(mut app: BtApp, win_id: u64, cmd: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_new_block(mut app: BtApp, win_id: u64, cmd: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let (at, dir) = bt_block_target(app.wins[wi].model)
     if at is .Some(pane) && ly_active_pane(app.wins[wi].model.ws) != at {
@@ -300,30 +300,25 @@ priv fn bt_restart_ends(mut app: BtApp, wi: u64, pi: u64) -> bool {
 
 /// Restarts the shell of the pane with the keyboard, asking first when that ends
 /// a program.
-priv fn bt_request_restart(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_request_restart(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let .Some(pi) = bt_active_index(app, wi) else { return }
     let ends = bt_restart_ends(mut app, wi, pi)
     if !bt_ask_close(app.cfg, ends) { bt_restart_pane(mut app, win_id, mux, now_ns); return }
-    bt_clear_pending_clipboard_if_overlay(mut app, wi)
-    bt_clear_win_pointer_state(mut app.wins[wi])
-    app.wins[wi].model.overlay = BtOverlay.Confirm {
-        kind: BtConfirmKind.RestartShell(ly_pane_raw(app.wins[wi].model.panes[pi].id)),
-        running_count: if ends { 1u64 } else { 0u64 },
-        title: app.wins[wi].model.panes[pi].title.clone(),
-    }
-    app.wins[wi].model.dirty = true
+    let kind = BtConfirmKind.RestartShell(ly_pane_raw(app.wins[wi].model.panes[pi].id))
+    present_confirm(mut app, wi, kind, if ends { 1u64 } else { 0u64 }, app.wins[wi].model.panes[pi].title.clone())
 }
 
 /// Ends the pane's program and starts a new shell in the same place and folder.
-priv fn bt_restart_pane(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_restart_pane(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let .Some(pane) = ly_active_pane(app.wins[wi].model.ws) else { return }
     let .Some(pi) = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), pane) else { return }
     let size: vt.GridSize = app.wins[wi].model.panes[pi].state.term.size()
     let cwd: str = app.wins[wi].model.panes[pi].cwd.clone()
     bt_take_pane(mut app, wi, pi, true, mux)
-    if !bt_spawn_pane(mut app, win_id, pane, size, cwd, "", true, mux, now_ns) {
+    if bt_spawn_pane(mut app, win_id, pane, size, cwd, "", true, mux, now_ns) is .Err(msg) {
+        std.Log.log(.Warn, "bterm", msg, [])
         bt_close_pane_force(mut app, win_id, pane, mux, now_ns)
         bt_set_toast(mut app, win_id, "Failed to start shell", now_ns)
         return
@@ -444,7 +439,7 @@ priv fn bt_park(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs
 }
 
 /// The note that goes with this session, or with the pane that has the keyboard.
-priv fn bt_note_of(mut app: BtApp, win_id: u64, which: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_note_of(mut app: BtApp, win_id: u64, which: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let name: str = app.wins[wi].model.session.clone()
     if which == "block" {
@@ -465,7 +460,7 @@ priv fn bt_wait_begun(app: BtApp, name: str) -> bool needs { std.sys.Process, st
 }
 
 /// Shows a parked program again, beside the pane with the keyboard.
-priv fn bt_unpark(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_unpark(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let all: Vec<BtParked> = bt_parked(app.extra.dir)
     let left: Vec<BtParked> = Vec.new<BtParked>()
     let cwd: Option<str> = .None
@@ -600,7 +595,7 @@ priv fn bt_float(mut win: BtWin, corner: u64) needs { ui.WindowHost } {
 }
 
 /// Floats the pane with the keyboard in a small window of its own.
-priv fn bt_pip(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_pip(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if app.extra.pip != 0u64 && bt_find_win_idx(app.wins.view_of(), app.extra.pip) is .Some(_) { return .Err("a pane floats already; dock it first") }
     let wi: u64 = bt_find_win_idx(app.wins.view_of(), win_id) ?? return .Err("there is no window")
     let pane: PaneId = ly_active_pane(app.wins[wi].model.ws) ?? return .Err("there is no pane")
@@ -623,7 +618,7 @@ priv fn bt_pip(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) -> Res
 
 /// Brings the pane that waits most urgently into the middle of the screen, over
 /// what is being done; `dock_pane` sends it back.
-priv fn bt_peek(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_peek(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if app.extra.pip != 0u64 && bt_find_win_idx(app.wins.view_of(), app.extra.pip) is .Some(_) { bt_dock(mut app, mux, now_ns)? }
     let found: Option<(u64, PaneId)> = bt_waiting_pane(app.wins.view_of())
     let .Some((wi, pane)) = found else { return .Err("nothing needs you") }
@@ -636,7 +631,7 @@ priv fn bt_peek(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str>
 }
 
 /// The floating pane goes back among the tabs it came from.
-priv fn bt_dock(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_dock(mut app: BtApp, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if app.extra.pip == 0u64 || bt_find_win_idx(app.wins.view_of(), app.extra.pip) is .None { return .Err("no pane floats") }
     if bt_find_win_idx(app.wins.view_of(), app.extra.pip_home) is .None { return .Err("the window it came from is closed") }
     bt_move_tab_to_window(mut app, app.extra.pip, 0u64, .Some(app.extra.pip_home), mux, now_ns)?
@@ -662,7 +657,7 @@ priv fn bt_gap(cfg: BtConfig) -> f32 { std.num.clamp(cfg.pane_gap, 0.0f32, 32.0f
 
 /// A layout is a set of choices the settings have already, made together. Tern's
 /// manual names these five. The default tiles use a four-point gutter.
-priv fn bt_layout(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_layout(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let (tabs, gap, widgets, headers): (str, str, str, str) = match name {
         "rail" => ("side", "8", "false", "false"),
         "float" => ("top", "18", "false", "false"),
@@ -676,7 +671,7 @@ priv fn bt_layout(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_n
     }
 }
 
-priv fn bt_next_layout(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_next_layout(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let order: [str; 5] = ["rail", "float", "tiles", "studio", "dock"]
     let at: u64 = 4u64
@@ -686,7 +681,7 @@ priv fn bt_next_layout(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64
 
 /// Rebuild only the affected split tree. The tab keeps its ID, session,
 /// focus and per-pane processes. A closed final leaf removes the tab.
-priv fn bt_close_and_relayout(mut ws: LyWorkspace, pane: PaneId, threshold: u64, bounds: LyRect) {
+priv fn bt_close_and_relayout(mut ws: LyWorkspace, pane: PaneId, threshold: u64, bounds: ui.Rect) {
     let before = ly_find_pane(ws, pane) ?? return
     let old_count = ws.tabs.len()
     if !ly_close_pane(mut ws, pane) || threshold == 0u64 || ws.tabs.len() != old_count { return }

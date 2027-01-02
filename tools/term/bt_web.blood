@@ -138,7 +138,7 @@ priv fn bt_web_saw(mut app: BtApp, view: u64, kind: str, line: str) {
 }
 
 /// A new pane with a browser on `url`. Gives the pane's number.
-priv fn bt_web_open(mut app: BtApp, win_id: u64, url: str, profile: str, canvas: str, down: bool, in_tab: bool, stay: bool, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_web_open(mut app: BtApp, win_id: u64, url: str, profile: str, canvas: str, down: bool, in_tab: bool, stay: bool, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     bt_web_load(mut app)
     let words: str = bt_login_line(["/bin/sh", "-c", "printf 'Browser pane\\n'; exec sleep 2147483647"])
     let before: u64 = app.next_mux_id
@@ -261,7 +261,7 @@ priv fn bt_web_act(how: str, ref: u64, text: str) -> Result<str, str> {
 priv const BT_WEB_PICK: str = r##"(()=>{window.__btPicked="";const f=ev=>{ev.preventDefault();ev.stopPropagation();const path=[];for(let e=ev.target;e&&e.nodeType===1;e=e.parentElement){if(e.id){path.unshift("#"+CSS.escape(e.id));break}let i=1;for(let s=e;(s=s.previousElementSibling);)if(s.tagName===e.tagName)i++;path.unshift(e.tagName.toLowerCase()+":nth-of-type("+i+")")}window.__btPicked=path.join(" > ");document.removeEventListener("click",f,true)};document.addEventListener("click",f,true);return "click the element, then ask what was picked"})()"##
 
 /// The words of `bterm ctl browser`.
-priv fn bt_web_ctl(mut app: BtApp, win_id: u64, mut words: Vec<str>, cwd: str, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_web_ctl(mut app: BtApp, win_id: u64, mut words: Vec<str>, cwd: str, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     bt_web_load(mut app)
     let down: bool = bt_flag(mut words, "--down")
     let in_tab: bool = bt_flag(mut words, "--tab")
@@ -541,7 +541,7 @@ priv fn bt_web_repo(cwd: str) -> str needs { std.sys.Fs } {
 
 /// A folder, file or web address the system asked this app to open: a folder
 /// gets a tab, a file the editor, an address a web pane. Nothing is run.
-priv fn bt_system_open(mut app: BtApp, what: str, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_system_open(mut app: BtApp, what: str, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let win_id: u64 = bt_ctl_window(app) ?? return
     if what.starts_with("http://") || what.starts_with("https://") {
         if bt_web_open(mut app, win_id, what, "", "", false, false, false, mux, now_ns) is .Err(why) { bt_set_toast(mut app, win_id, why, now_ns) }
@@ -554,7 +554,7 @@ priv fn bt_system_open(mut app: BtApp, what: str, mux: view BtMux, now_ns: u64) 
     else { bt_open_tab(mut app, win_id, std.path.parent(what) ?? "", bt_edit_line(what, .None), mux, now_ns) }
 }
 
-priv fn bt_web_hear(mut app: BtApp, line: str, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_web_hear(mut app: BtApp, line: str, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let w: Vec<str> = []
     for part in std.text.split(line, "\t") { w.push(web.unword(part)) }
     while w.len() < 5u64 { w.push("") }
@@ -622,7 +622,7 @@ priv fn bt_web_hear(mut app: BtApp, line: str, mux: view BtMux, now_ns: u64) nee
 
 /// Puts each browser over its pane, hears the views, and drops those whose pane
 /// has gone.
-priv fn bt_web_tick(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_web_tick(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     bt_web_load(mut app)
     if app.extra.web.wanted != 0u64 {
         let win_id: u64 = app.extra.web.wanted

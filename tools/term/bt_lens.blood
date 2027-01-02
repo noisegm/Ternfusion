@@ -41,7 +41,7 @@ priv fn bt_lens_line(line: str) -> (str, str) {
 priv fn bt_lens_press(mut app: BtApp, win_id: u64, pr: LyPaneRect, px: f32, py: f32) -> bool needs { ui.WindowHost, std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     let .Some(pi) = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), pr.pane) else { return false }
-    let body: LyRect = bt_body(app.wins[wi].model, pr)
+    let body: ui.Rect = bt_body(app.wins[wi].model, pr)
     let cell_h: f32 = app.wins[wi].model.panes[pi].state.metrics.cell_h
     let down: f32 = py - body.y - app.wins[wi].model.panes[pi].state.metrics.pad_y
     if down < 0.0 || px < body.x || px > body.x + body.w { return false }

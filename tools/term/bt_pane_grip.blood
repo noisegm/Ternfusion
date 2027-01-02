@@ -19,7 +19,7 @@ priv struct BtGripMotion {
 @derive(Copy, Eq)
 priv enum BtGrip { Hidden, Near, Hot }
 
-priv fn bt_grip_zone(r: LyRect, x: f32, y: f32) -> BtGrip {
+priv fn bt_grip_zone(r: ui.Rect, x: f32, y: f32) -> BtGrip {
     if r.w < BT_GRIP_W || r.h < BT_GRIP_H || x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h { return .Hidden }
     let dx = std.f32.abs(x - (r.x + r.w * 0.5))
     let dy = y - r.y

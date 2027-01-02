@@ -404,7 +404,7 @@ priv fn bt_plugin_part(which: str) -> Result<(str, str, BtPlugin), str> needs { 
 }
 
 /// A pane, a tab or nothing on screen, running a plugin's command.
-priv fn bt_plugin_run(mut app: BtApp, win_id: u64, which: str, more: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_plugin_run(mut app: BtApp, win_id: u64, which: str, more: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let (dir, entry, p) = bt_plugin_part(which)?
     for c in p.commands {
         if c.name != entry { continue }
@@ -432,7 +432,7 @@ priv fn bt_plugin_matches(pattern: str, text: str) -> bool {
 }
 
 /// Opens `path` with the first plugin that claims it.
-priv fn bt_plugin_route(mut app: BtApp, win_id: u64, path: str, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_plugin_route(mut app: BtApp, win_id: u64, path: str, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     for name in bt_plugin_names() {
         let dir: str = std.path.join(bt_plugin_home(), name)
         let read: Result<BtPlugin, str> = bt_plugin_read(dir)
@@ -487,7 +487,7 @@ priv fn bt_plugin_refresh(mut extra: BtExtra) -> (Vec<str>, str) needs { std.sys
 }
 
 /// Tells hooks and lenses of each command that has ended since last looked.
-priv fn bt_plugin_tick(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_plugin_tick(mut app: BtApp, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let (names, sheets) = bt_plugin_refresh(mut app.extra)
     for wi in 0u64..app.wins.len() {
         if app.wins[wi].model.cfg.plugin_css != sheets {
