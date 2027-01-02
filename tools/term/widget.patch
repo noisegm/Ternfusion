@@ -1471,7 +1471,7 @@ diff --git a/transport.blood b/transport.blood
 +            .None => provide { tls.Unaudited } { session.conn.send_binary(data, deadline)? },
          }
      } catch {
-@@ -959,9 +960,9 @@
+@@ -959,11 +960,11 @@
  /// Sends a normal WebSocket close frame and releases the connection.
  pub fn WsSession.close(move session: WsSession) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
 -    session.conn.close(http.WsClose.normal(), tr_CLOSE_TIMEOUT_MS)
@@ -1483,3 +1483,5 @@ diff --git a/transport.blood b/transport.blood
 -    session.conn.abort()
 +    provide { tls.Unaudited } { session.conn.abort() }
  }
+
+ /// Returns the platform-appropriate keyboard shortcut footer for `--demo` mode, matching

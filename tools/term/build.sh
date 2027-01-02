@@ -116,6 +116,8 @@ if [ "$(uname -s)" = Linux ] && [ -f /usr/local/include/webgpu/wgpu.h ]; then
   rmdir "$work/pkg"
   find "$work/ui" -name '*_tests.blood' -delete
   (cd "$work" && python3 "$here/linux-ui.py")
+elif [ "$(uname -s)" = Linux ]; then
+  echo "This bterm will open no window: wgpu-native is not in /usr/local. See tools/term/linux-test.sh for what to install." >&2
 fi
 cd "$work"
 # In the terminal's workspace, keep and look are libraries of bterm.
