@@ -37,7 +37,7 @@ priv fn bt_context_options(draft: str, chat: bool, busy: bool) -> Vec<str> {
     items
 }
 
-priv fn bt_context_menu(mut app: BtApp, win_id: u64, x: f32, y: f32, mux: view BtMux, now_ns: u64, grip: bool) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_context_menu(mut app: BtApp, win_id: u64, x: f32, y: f32, mux: view BtMux, now_ns: u64, grip: bool) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
     if !(app.wins[wi].model.overlay is .None) || app.is_headless { return }
     let host = app.wins[wi].sh.host_handle()
@@ -132,7 +132,7 @@ priv fn bt_context_menu(mut app: BtApp, win_id: u64, x: f32, y: f32, mux: view B
 }
 
 /// The toolbar and command palette use the same session store and window actions.
-priv fn bt_session_menu(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_session_menu(mut app: BtApp, win_id: u64, mux: view BtMux, now_ns: u64) needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if !(app.platform is ui.terminal.HostPlatform.MacOs) || app.is_headless {
         bt_exec_action(mut app, win_id, .OpenPalette, mux, now_ns)
         return

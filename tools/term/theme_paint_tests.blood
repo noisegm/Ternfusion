@@ -27,13 +27,13 @@ test "a sheet's rules shape the parts that Tern's selectors name" {
     assert s.bar.layers[0].at[0] == 0.0f32 && s.bar.layers[0].at[1] == 0.5f32 && s.bar.layers[0].at[2] == 1.0f32
     assert s.tab.glow_count == 3 && s.tab.glows[0].spread == 1.0f32 && !s.tab.glows[2].inset && s.tab.glows[2].blur == 3.0f32
     assert std.f32.abs(s.tab.glows[2].ink.a - 0.18f32) < 0.001f32
-    assert look.on_color == .Some(ui.terminal.Srgb { r: 0x71u8, g: 0x30u8, b: 0x57u8 })
+    assert look.on_color == .Some(vt.Rgb { r: 0x71u8, g: 0x30u8, b: 0x57u8 })
     assert s.page.layer_count == 2 && s.page.layers[1].kind is .Picture
     assert s.page.pic_x == 0.64f32 && s.page.pic_y == 1.0f32 && s.page.pic_h == 0.76f32 && s.page.fill.g == 187.0f32
     assert s.user.layers[0].kind is .Radial && s.user.layers[0].cy == 0.0f32 && s.user.fill.r == 204.0f32
     assert s.editor.fill.b == 48.0f32 && s.editor.layer_count == 1
-    assert s.send.fill.r == 170.0f32 && s.send.ink == .Some(ui.terminal.Srgb { r: 0x18u8, g: 0x16u8, b: 0x16u8 })
-    let purple: Option<ui.terminal.Srgb> = .Some(ui.terminal.Srgb { r: 0x80u8, g: 0x37u8, b: 0x90u8 })
+    assert s.send.fill.r == 170.0f32 && s.send.ink == .Some(vt.Rgb { r: 0x18u8, g: 0x16u8, b: 0x16u8 })
+    let purple: Option<vt.Rgb> = .Some(vt.Rgb { r: 0x80u8, g: 0x37u8, b: 0x90u8 })
     assert s.strong == purple && s.heading == purple
     assert s.code_bg is .Some(c) && std.f32.abs(c.a - 0.05f32) < 0.001f32
     assert s.block_bg is .Some(b) && std.f32.abs(b.a - 0.82f32) < 0.001f32
@@ -45,7 +45,7 @@ test "a shade set for the message box stays in it" {
     let said: Vec<str> = []
     for (name, value) in vars { if name == "--t2" { said.push(value.clone()) } }
     assert said.len() == 1 && said[0] == "#111111"
-    assert bt_css_look(BT_TEST_SHEET).skin.ed_t2 == .Some(ui.terminal.Srgb { r: 0xe1u8, g: 0xddu8, b: 0xf5u8 })
+    assert bt_css_look(BT_TEST_SHEET).skin.ed_t2 == .Some(vt.Rgb { r: 0xe1u8, g: 0xddu8, b: 0xf5u8 })
 }
 
 test "a theme without rules keeps the plain look" {

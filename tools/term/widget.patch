@@ -1,11 +1,122 @@
+diff --git a/kitty_media.blood b/kitty_media.blood
+index f3fde97..9081737 100644
+--- a/kitty_media.blood
++++ b/kitty_media.blood
+@@ -551,6 +551,43 @@ pub fn crop_rgba_rect(rgba: [u8], img_w: u32, img_h: u32, sx: u32, sy: u32, sw:
+     .Some(move out)
+ }
+ 
++/// Return only picture rows overlapping a possible fold in the primary buffer.
++/// A virtual image occupies its printed placeholders. Resolve children against
++/// original coordinates even if their parent is outside the candidate range.
++pub fn kitty_fold_rows(term: vt.Terminal, first: u64, last: u64) -> Vec<u64> {
++    let rows: Vec<u64> = []
++    if last < first || term.kitty_placement_count() == 0u64 { return rows }
++    let has_virtual = false
++    let has_relative = false
++    for place in term.sink.kitty.placements {
++        if place.alt_screen { continue }
++        if place.anchor is .Virtual { has_virtual = true }
++        if place.anchor is .Relative { .. } { has_relative = true }
++    }
++    let runs: Vec<vt.KittyVirtualRun> = []
++    if has_virtual {
++        let start = if has_relative { 0u64 } else { first }
++        let count = if has_relative { term.total_rows() } else { last - first + 1u64 }
++        runs = vt.kitty_scan_rows(term.primary, start, count, [])
++        for run in runs {
++            let row = start + run.row
++            if row >= first && row <= last { rows.push(row) }
++        }
++    }
++    let positions = km_resolve_positions(
++        term.sink.kitty.placements.view_of(), runs.view_of(), false, term.primary.evicted_rows,
++    )
++    for i in 0u64..positions.len() {
++        if !positions[i].known || term.sink.kitty.placements[i].anchor is .Virtual { continue }
++        let row = positions[i].row
++        let height = std.num.max(1u64, term.sink.kitty.placements[i].rows.to_u64())
++        let lo = std.num.max(first.to_i64(), row)
++        let hi = std.num.min(last.to_i64() + 1i64, row + height.to_i64())
++        if lo < hi { for y in lo.to_u64()..hi.to_u64() { rows.push(y) } }
++    }
++    rows
++}
++
+ /// Resolve all visible Kitty graphics placements (`.Absolute`, `.Relative`, and `.Virtual` +
+ /// `U+10EEEE` Unicode placeholder runs) into `out.draws`, clipped to `[0, grid_w] x [0, grid_h]`
+ /// and sorted by `(z_index, key_a, key_b, seq)`. Zero heap allocs when `term` has no images/placements.
+@@ -558,6 +595,7 @@ pub fn resolve_kitty_snapshot(
+     term: vt.Terminal,
+     alt_screen: bool,
+     snap_evicted_rows: u64,
++    folded_view: [u64],
+     sb_len: u64,
+     vp_offset: u64,
+     vp_rows: u64,
+@@ -625,7 +663,9 @@ pub fn resolve_kitty_snapshot(
+     }
+ 
+     if has_virtual {
+-        out.virtual_runs = if alt_screen == term.is_alt_screen() {
++        out.virtual_runs = if !folded_view.is_empty() {
++            vt.kitty_scan_rows(term.primary, 0u64, 0u64, folded_view)
++        } else if alt_screen == term.is_alt_screen() {
+             term.kitty_viewport_placeholders()
+         } else if alt_screen {
+             vt.kitty_scan_screen_placeholders(term.alt, term.palette)
+@@ -639,12 +679,22 @@ pub fn resolve_kitty_snapshot(
+ 
+     let vp_top_life: u64 = if alt_screen {
+         0u64
++    } else if !folded_view.is_empty() {
++        snap_evicted_rows
+     } else {
+         let top_in_buf: u64 = if vp_offset >= sb_len { 0u64 } else { sb_len - vp_offset }
+         vt.wrap_add_u64(snap_evicted_rows, top_in_buf)
+     }
+ 
+-    let positions: Vec<KmRelPos> = if has_relative {
++    let positions: Vec<KmRelPos> = if has_relative && !folded_view.is_empty() {
++        // Relative offsets are measured before folding, even for virtual parents.
++        let original = out.virtual_runs.clone()
++        for i in 0u64..original.len() {
++            let shown = original[i].row
++            original[i].row = folded_view[shown]
++        }
++        km_resolve_positions(term.sink.kitty.placements.view_of(), original.view_of(), false, vp_top_life)
++    } else if has_relative {
+         km_resolve_positions(
+             term.sink.kitty.placements.view_of(),
+             out.virtual_runs.view_of(),
+@@ -682,6 +732,19 @@ pub fn resolve_kitty_snapshot(
+                 },
+                 .Virtual => {},
+             }
++            // Place images in the same projected rows as the text. Resolve
++            // before clipping so an image above the old viewport can appear.
++            if has_pos && !folded_view.is_empty() {
++                let row = rel_row
++                has_pos = row < folded_view[0u64].to_i64()
++                if has_pos { rel_row = row - folded_view[0u64].to_i64() }
++                for shown in 0u64..folded_view.len() {
++                    if folded_view[shown].to_i64() != row { continue }
++                    rel_row = shown.to_i64()
++                    has_pos = true
++                    break
++                }
++            }
+             if has_pos {
+                 km_emit_direct_placement(
+                     term.sink.kitty,
 diff --git a/render.blood b/render.blood
-index 76e117617..c6abe45f6 100644
+index 0efdfe7..5835ae5 100644
 --- a/render.blood
 +++ b/render.blood
-@@ -144,13 +144,21 @@ priv fn rn_underline_style(u: vt.Underline) -> UnderlineStyle {
+@@ -140,13 +140,21 @@ priv fn rn_underline_style(u: vt.Underline) -> UnderlineStyle {
      }
  }
-
+ 
 -fn rn_viewport_abs_row(snap: vt.Snapshot, row: u64) -> u64 {
 +fn rn_viewport_abs_row(snap: vt.Snapshot, map: [u64], row: u64) -> u64 {
 +    if row < map.len() { return map[row] }
@@ -14,7 +125,7 @@ index 76e117617..c6abe45f6 100644
      let top: u64 = if off >= sb { 0u64 } else { sb - off }
      top + row
  }
-
+ 
 +fn rn_view_row_of(snap: vt.Snapshot, map: [u64], abs_row: u64) -> Option<u64> {
 +    for i in 0u64..map.len() { if map[i] == abs_row { return .Some(i) } }
 +    if !map.is_empty() { return .None }
@@ -25,10 +136,10 @@ index 76e117617..c6abe45f6 100644
  priv fn rn_scalar_word_class(cp: u32) -> u8 {
      if cp == 0u32 { return 3u8 }
      if cp <= 32u32 { return 0u8 }
-@@ -329,12 +337,13 @@ priv fn rn_expand_word_cells(cells: [RnCellInfo], col: u64, cols: u64) -> (u64,
+@@ -325,12 +333,13 @@ priv fn rn_expand_word_cells(cells: [RnCellInfo], col: u64, cols: u64) -> (u64,
      (lo, hi)
  }
-
+ 
 -fn rn_line_sel_bounds(snap: vt.Snapshot, top_continued: bool, start_abs: u64, end_abs: u64) -> (u64, u64) {
 +fn rn_line_sel_bounds(snap: vt.Snapshot, map: [u64], top_continued: bool, start_abs: u64, end_abs: u64) -> (u64, u64) {
      let rows: u64 = snap.rows.len()
@@ -42,111 +153,27 @@ index 76e117617..c6abe45f6 100644
      let bot_abs: u64 = top_abs + rows
      let sr: u64 = start_abs
      let er: u64 = end_abs
-@@ -539,10 +548,14 @@ priv fn rn_effective_cell_ink(
-     cursor_text: Srgb,
-     sel_span: Option<(u64, u64)>,
-     sel_fg_override: Option<Srgb>,
-+    active_span: Option<(u64, u64)> = .None,
- ) -> Srgb {
-     if block_cursor_col is .Some(cc) && cc >= col && cc < col + step {
-         return cursor_text
-     }
-+    if active_span is .Some((lo, hi)) && col < hi && col + step > lo {
-+        return Srgb { r: 18u8, g: 20u8, b: 26u8 }
-+    }
-     if sel_fg_override is .Some(sfg) {
-         if sel_span is .Some((sc0, sc1)) && col < sc1 && col + step > sc0 {
-             return sfg
-@@ -1103,6 +1116,7 @@ priv fn rn_emit_ascii_run<Msg>(
-     cursor_text: Srgb,
-     sel_span: Option<(u64, u64)>,
-     sel_fg_override: Option<Srgb>,
-+    active_span: Option<(u64, u64)>,
-     bidi: Option<RnBidiRow>,
- ) {
-     let n: u64 = run.text.len()
-@@ -1117,7 +1131,7 @@ priv fn rn_emit_ascii_run<Msg>(
-             if run.text.byte(i) != ' ' {
-                 let col: u64 = run.start_col + i
-                 let vc: u64 = rn_vis_col(bidi, col)
--                let ink: Srgb = rn_effective_cell_ink(col, 1u64, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override)
-+                let ink: Srgb = rn_effective_cell_ink(col, 1u64, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override, active_span)
-                 let ch_txt: str = match rn_mirror_rtl_cluster(bidi, col, run.text.byte(i).to_u32(), run.text, 0u64, 0u64) {
-                     .Some(m) => m,
-                     .None => run.text[i..(i + 1u64)].clone(),
-@@ -1139,7 +1153,7 @@ priv fn rn_emit_ascii_run<Msg>(
-         },
-         .None => false,
-     }
--    if !cursor_hits && !sel_hits {
-+    if !cursor_hits && !sel_hits && active_span is .None {
-         if limit == n {
-             let span_cols: u64 = if run.end_col > run.start_col { run.end_col - run.start_col } else { n }
-             let draw_cols: u64 = if span_cols > max_len { max_len } else { span_cols }
-@@ -1149,13 +1163,13 @@ priv fn rn_emit_ascii_run<Msg>(
-         }
-         return
-     }
--    // Emit contiguous segments sharing the same resolved foreground ink (at most 5 slices).
-+    // Emit contiguous segments sharing the same resolved foreground ink.
-     let seg_start: u64 = 0u64
-     while seg_start < limit {
--        let seg_ink: Srgb = rn_effective_cell_ink(run.start_col + seg_start, 1u64, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override)
-+        let seg_ink: Srgb = rn_effective_cell_ink(run.start_col + seg_start, 1u64, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override, active_span)
-         let seg_end: u64 = seg_start + 1u64
-         while seg_end < limit {
--            let next_ink: Srgb = rn_effective_cell_ink(run.start_col + seg_end, 1u64, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override)
-+            let next_ink: Srgb = rn_effective_cell_ink(run.start_col + seg_end, 1u64, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override, active_span)
-             if !(next_ink == seg_ink) {
-                 break
-             }
-@@ -1310,6 +1324,7 @@ priv fn rn_emit_pinned_run<Msg>(
-     block_cursor_col: Option<u64>,
-     cursor_text: Srgb,
-     sel_span: Option<(u64, u64)>,
-+    active_span: Option<(u64, u64)>,
-     bidi: Option<RnBidiRow>,
- ) {
-     let n: u64 = run.text.len()
-@@ -1327,7 +1342,7 @@ priv fn rn_emit_pinned_run<Msg>(
-         } else if has_glyphs && rn_is_custom_glyph_base(cp, cp_len, single_cp) && (state.media.find_glyph(cp) is .Some(ei)) {
-             let step: u64 = rn_cluster_width(run.text, at, next, row_idx, cur_col, method, wide_pua)
-             let x: f32 = rn_vis_col(bidi, cur_col).to_f32() * step_cw
--            let ink: Srgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override)
-+            let ink: Srgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override, active_span)
-             rn_emit_custom_glyph(mut v, mut deferred, mut fallback_budget, state, ei, cp, x, step.to_f32() * step_cw, ch, ascent_pt, scale_factor, line_size, ink)
-             cur_col += step
-         } else if single_cp && is_cell_art(cp) {
-@@ -1343,7 +1358,7 @@ priv fn rn_emit_pinned_run<Msg>(
-             if state.color_emoji_icons && rn_is_color_emoji(glyph) {
-                 deferred.push(RnDeferredChild.Emoji { x, span_w: step.to_f32() * step_cw, cluster: move glyph, is_dim })
-             } else {
--                let ink: Srgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override)
-+                let ink: Srgb = rn_effective_cell_ink(cur_col, step, fg, block_cursor_col, cursor_text, sel_span, state.selection_fg_override, active_span)
-                 rn_emit_text_at(mut v, x, step.to_f32() * step_cw + step_cw * 4.0, text_h, slide_y, glyph, font, ink)
-             }
-             cur_col += step
-@@ -1453,17 +1468,12 @@ priv fn rn_format_find_counter(fb: FindBar) -> str {
-     let out: str = std.text.with_capacity(24u64)
-     let total: u64 = fb.matches.len()
-     if total == 0u64 {
--        out.push("0/0")
-+        out.push(if fb.query.is_empty() { "" } else { "No matches" })
-     } else {
-         std.text.push_u64(mut out, fb.active + 1u64)
--        out.push("/")
-+        out.push(" of ")
-         std.text.push_u64(mut out, total)
-     }
--    if fb.case_sensitive {
--        out.push("  [Aa]")
--    } else {
--        out.push("  [aa]")
--    }
-     out
+@@ -1486,9 +1495,16 @@ priv fn rn_font_for_style(state: PaneState, style: vt.Style, size_pt: f32) -> ui
  }
-
-@@ -1593,7 +1603,7 @@ priv fn rn_emit_row<Msg>(
+ 
+ priv fn rn_format_find_counter(fb: FindBar) -> str {
+-    if fb.query.is_empty() { return "" }
+-    if fb.matches.is_empty() { return "0/0" }
+-    "${fb.active + 1}/${fb.matches.len()}"
++    let out: str = std.text.with_capacity(24u64)
++    let total: u64 = fb.matches.len()
++    if total == 0u64 {
++        out.push(if fb.query.is_empty() { "" } else { "No matches" })
++    } else {
++        std.text.push_u64(mut out, fb.active + 1u64)
++        out.push(" of ")
++        std.text.push_u64(mut out, total)
++    }
++    out
+ }
+ 
+ priv fn rn_format_paste_detail(prompt: SafePastePrompt) -> str {
+@@ -1617,7 +1633,7 @@ priv fn rn_emit_row<Msg>(
      mut fallback_budget: u64,
  ) {
      let row_w: f32 = cols.to_f32() * cw
@@ -155,41 +182,17 @@ index 76e117617..c6abe45f6 100644
      let row: vt.RowSnapshot = state.snap.rows[row_idx]
      let line_size: vt.LineSize = row.line_size
      let is_dw: bool = !(line_size is vt.LineSize.Single)
-@@ -1650,6 +1660,7 @@ priv fn rn_emit_row<Msg>(
-                 }
-             }
-
-+            let active_span: Option<(u64, u64)> = .None
-             // 3. Search match highlights (advancing cursor over sorted matches, including wrapped continuations).
-             if state.overlay is Overlay.Find(fb) {
-                 let total_m: u64 = fb.matches.len()
-@@ -1665,7 +1676,8 @@ priv fn rn_emit_row<Msg>(
+@@ -1689,8 +1705,7 @@ priv fn rn_emit_row<Msg>(
                      if rn_match_row_span(m, abs_row, cols) is .Some((c0, c1)) && c0 < vis_cols {
                          let mc1: u64 = if c1 > vis_cols { vis_cols } else { c1 }
-                         let fill_rgb: Srgb = if mi == fb.active { state.snap_theme.active_match_bg } else { state.snap_theme.match_bg }
--                        rn_paint_col_span(mut v, bidi, c0, mc1, 0.0, ch, step_cw, srgb_to_ui(fill_rgb, 0.72))
-+                        if mi == fb.active { active_span = .Some((c0, mc1)) }
+                         let fill_rgb: vt.Rgb = if mi == fb.active { state.snap_theme.active_match_bg } else { state.snap_theme.match_bg }
+-                        let alpha: f32 = if mi == fb.active { 0.96 } else { 0.62 }
+-                        rn_paint_col_span(mut v, bidi, c0, mc1, 0.5, std.f32.max(1.0, ch - 1.0), step_cw, srgb_to_ui(fill_rgb, alpha), 2.5)
 +                        rn_paint_col_span(mut v, bidi, c0, mc1, 0.0, ch, step_cw, srgb_to_ui(fill_rgb, if mi == fb.active { 1.0 } else { 0.72 }))
                      }
                      mi += 1u64
                  }
-@@ -1752,6 +1764,7 @@ priv fn rn_emit_row<Msg>(
-                         block_cursor_col,
-                         eff_cursor_text,
-                         sel_span,
-+                        active_span,
-                         bidi,
-                     )
-                 } else {
-@@ -1769,6 +1782,7 @@ priv fn rn_emit_row<Msg>(
-                         eff_cursor_text,
-                         sel_span,
-                         state.selection_fg_override,
-+                        active_span,
-                         bidi,
-                     )
-                 }
-@@ -1889,7 +1903,7 @@ priv fn rn_pane_palette_and_lines(state: PaneState) -> (Srgb, Srgb, Srgb, Srgb,
+@@ -1914,7 +1929,7 @@ priv fn rn_pane_palette_and_lines(state: PaneState) -> (vt.Rgb, vt.Rgb, vt.Rgb,
              .Some(sel) => {
                  if sel.kind is vt.SelectionKind.Line {
                      let (sa, ea) = sel.ordered()
@@ -198,7 +201,7 @@ index 76e117617..c6abe45f6 100644
                  } else {
                      (0u64, 0u64)
                  }
-@@ -1924,7 +1938,7 @@ fn rn_collect_want_glyphs(state: PaneState, mut out: Vec<WantGlyphTex>) {
+@@ -1949,7 +1964,7 @@ fn rn_collect_want_glyphs(state: PaneState, mut out: Vec<WantGlyphTex>) {
          let is_dw: bool = !(line_size is vt.LineSize.Single)
          let step_cw: f32 = if is_dw { cw * 2.0 } else { cw }
          let vis_cols: u64 = vt.line_size_effective_cols(cols, line_size)
@@ -207,7 +210,7 @@ index 76e117617..c6abe45f6 100644
          let sel_span: Option<(u64, u64)> = match state.selection_fg_override {
              .Some(_) => match state.selection {
                  .Some(sel) => rn_selection_span(state, sel, row_idx, abs_row, cols, line_sr, line_er),
-@@ -2224,8 +2238,8 @@ priv fn emit_prompt_gutter_marks<Msg>(
+@@ -2252,8 +2267,8 @@ priv fn emit_prompt_gutter_marks<Msg>(
      {
          return
      }
@@ -218,16 +221,16 @@ index 76e117617..c6abe45f6 100644
      let prompts = state.snap_prompts.view_of()
      let start = std.slice.partition_point(prompts, { entry: PromptEntry => entry.abs_row < top_abs })
      if start >= prompts.len() || prompts[start].abs_row >= end_abs {
-@@ -2247,7 +2261,7 @@ priv fn emit_prompt_gutter_marks<Msg>(
+@@ -2270,7 +2285,7 @@ priv fn emit_prompt_gutter_marks<Msg>(
          let i = start
          while i < prompts.len() && prompts[i].abs_row < end_abs {
              let entry = prompts[i]
 -            let row = entry.abs_row - top_abs
 +            let .Some(row) = state.view_row_of(entry.abs_row) else { i += 1; continue }
-             let mark_y = padding_y + row.to_f32() * cell_height + y_inset
+             let mark_height = if entry.status is .Failed { std.f32.min(cell_height, PROMPT_MARK_MAX_HEIGHT_PT) } else { PROMPT_MARK_WIDTH_PT }
+             let mark_y = padding_y + row.to_f32() * cell_height + (cell_height - mark_height) * 0.5
              if std.f32.is_finite(mark_y) && std.f32.is_finite(mark_y + mark_height) {
-                 let _ = v.paint_rect(ui.PaintRect {
-@@ -2375,11 +2389,12 @@ priv fn emit_find_match_ticks<Msg>(
+@@ -2399,11 +2414,12 @@ priv fn emit_find_match_ticks<Msg>(
  /// Find is open), a subtle track when hovered or dragged, bucket-coalesced OSC 133 prompt-status
  /// ticks, and bucket-deduplicated search-match ticks on top when Find has matches.
  priv fn emit_scrollbar<Msg>(mut v: ui.View<Msg>, state: PaneState, padding_y: f32, cell_height: f32) {
@@ -241,118 +244,191 @@ index 76e117617..c6abe45f6 100644
          1.0
      } else {
          match state.scrollbar {
-@@ -2434,10 +2449,9 @@ priv const OVERLAY_SOLID_ALPHA: f32 = 0.94
- /// disappears into the overlay's own shadow.
- priv const OVERLAY_LIGHT_BORDER_ALPHA: f32 = 0.26
+@@ -2458,10 +2474,9 @@ priv const OVERLAY_FROSTED_ALPHA: f32 = 0.88
+ /// reading through.
+ priv const OVERLAY_SOLID_ALPHA: f32 = 0.94
  priv const OVERLAY_BORDER_PT: f32 = 0.5
--priv const FIND_PILL_HEIGHT_PT: f32 = 36.0
+-priv const FIND_PILL_HEIGHT_PT: f32 = 34.0
+-priv const FIND_PILL_MARGIN_PT: f32 = 10.0
+-priv const FIND_PILL_MIN_WIDTH_PT: f32 = 280.0
+-priv const FIND_PILL_MAX_WIDTH_PT: f32 = 400.0
 +priv const FIND_PILL_HEIGHT_PT: f32 = 38.0
- priv const FIND_PILL_MARGIN_PT: f32 = 8.0
--priv const FIND_PILL_MIN_WIDTH_PT: f32 = 240.0
--priv const FIND_PILL_MAX_WIDTH_PT: f32 = 440.0
++priv const FIND_PILL_MARGIN_PT: f32 = 8.0
 +priv const FIND_PILL_MAX_WIDTH_PT: f32 = 340.0
- priv const PASTE_CARD_MAX_WIDTH_PT: f32 = 380.0
- /// Shorter panes never use `PASTE_CARD_REGULAR`, which needs about 186 pt with its margins once the
- /// warning takes three lines. Narrow panes can need more, so `paste_card_spec` checks the fit too.
-@@ -2711,81 +2725,103 @@ priv fn emit_find_icon<Msg>(mut v: ui.View<Msg>, ink: ui.Color) {
-             weight: 1u8, pt_size: 13.0, overlay: true,
-         }, v.style(ui.Style { color: .Some(ink) }))
-     } else {
--        v.text_box("icon", "⌕", .Fixed { pt: 16.0 }, .Fixed { pt: 16.0 }, v.style(ui.Style {
--            color: .Some(ink),
--            font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center),
--            text_trim: .Cap,
--        }))
-+        v.col("icon", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 } }) { mut v =>
-+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 2.0, 9.0, 9.0), radius: 4.5, fill: ui.Color.clear(), border_w: 1.2, border_color: ink })
-+            for k in 0u64..4u64 {
-+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(8.0 + k.to_f32(), 9.0 + k.to_f32(), 1.6, 1.6), fill: ink })
-+            }
-+        }
+ priv const PASTE_CARD_MAX_WIDTH_PT: f32 = 400.0
+ /// Below this height, preserve the warning and keyboard hint in a compact card.
+ priv const PASTE_CARD_REGULAR_MIN_HEIGHT_PT: f32 = 188.0
+@@ -2819,28 +2834,42 @@ priv fn emit_link_preview<Msg>(
      }
-     v.decorative()
  }
-
--/// Draws the top-right Find pill: magnifier, query (or placeholder), and a right-aligned counter.
--/// Long queries truncate at the pill's width cap, and the minimum width yields to narrow panes.
--priv fn emit_find_pill<Msg>(mut v: ui.View<Msg>, state: PaneState, find_bar: FindBar, pane_width: f32) {
--    v.col("term_find_wrap", ui.Box {
+ 
 +/// The field and all pointer targets use the same right-aligned measurements.
-+priv struct FindLayout {
-+    width: f32,
-+    button: f32,
-+    counter: f32,
-+    field: f32,
-+    clear: bool,
-+    controls: bool,
-+}
-+
-+priv fn find_layout(pane_width: f32) -> FindLayout {
+ priv struct FindPillLayout {
+     priv pill: ui.Rect,
++    /// Width of the counter; 0 leaves it out.
++    priv counter: f32,
++    priv field: f32,
++    /// Match case, previous and next. A narrow pill has only the close button.
+     priv show_controls: bool,
++    priv show_case: bool,
++    priv show_clear: bool,
+     priv case_btn: ui.Rect,
++    priv clear_btn: ui.Rect,
+     priv prev_btn: ui.Rect,
+     priv next_btn: ui.Rect,
+     priv close_btn: ui.Rect,
+ }
+ 
+-priv const FIND_RIGHT_PAD: f32 = 6.0
++priv const FIND_PAD_PT: f32 = 5.0
++priv const FIND_BUTTON_HEIGHT_PT: f32 = 24.0
+ 
+-priv fn find_pill_layout(pane_width: f32, query_len: u64) -> FindPillLayout {
+-    let avail = std.f32.max(0.0, pane_width - FIND_PILL_MARGIN_PT * 2.0)
+-    let extra: f32 = if query_len > 12 { (query_len - 12).to_f32() * 7.5 } else { 0.0 }
+-    let width = std.f32.min(avail, std.f32.min(FIND_PILL_MAX_WIDTH_PT, FIND_PILL_MIN_WIDTH_PT + extra))
++priv fn find_pill_layout(pane_width: f32, fb: FindBar) -> FindPillLayout {
 +    let width = std.f32.min(FIND_PILL_MAX_WIDTH_PT, std.f32.max(0.0, pane_width - 2.0 * FIND_PILL_MARGIN_PT))
+     let pill = ui.Rect.new(pane_width - FIND_PILL_MARGIN_PT - width, FIND_PILL_MARGIN_PT, width, FIND_PILL_HEIGHT_PT)
+-    let y = pill.y + (pill.h - 22.0) * 0.5
+-    let close_btn = ui.Rect.new(pill.right() - FIND_RIGHT_PAD - 22.0, y, 22.0, 22.0)
+-    let next_btn = close_btn.offset(-24.0, 0.0)
+-    let prev_btn = next_btn.offset(-23.0, 0.0)
+-    let case_btn = ui.Rect.new(prev_btn.x - 26.0, y, 24.0, 22.0)
+-    FindPillLayout { pill, show_controls: width >= 220.0, case_btn, prev_btn, next_btn, close_btn }
 +    let button: f32 = if width >= 280.0 { 26.0 } else { 22.0 }
 +    let counter: f32 = if width >= 310.0 { 82.0 } else if width >= 250.0 { 58.0 } else { 0.0 }
-+    let controls = width >= 164.0
-+    let field = std.f32.max(0.0, width - 10.0 - counter - button * (if controls { 3.0 } else { 1.0 }))
-+    FindLayout { width, button, counter, field, clear: width >= 220.0, controls }
-+}
-+
-+priv fn find_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, glyph: str, width: f32, ink: ui.Color, active: bool) {
-+    v.row(key, ui.Box {
-+        w: .Fixed { pt: width }, h: .Fixed { pt: 24.0 }, align: .Center,
-         style: v.style(ui.Style {
--            pad: ui.Insets { left: FIND_PILL_MARGIN_PT, top: FIND_PILL_MARGIN_PT, right: FIND_PILL_MARGIN_PT, bottom: 0.0 },
-+            radius: 12.0, overlay: true, blocks_input: false,
-+            bg: if active { .Some(ui.Color.srgb(0u8, 153u8, 235u8, 0.20)) } else { .None },
-         }),
--        w: .Fill,
--        h: .Hug,
--        align: .End,
++    let show_controls = width >= 164.0
++    let field = std.f32.max(0.0, width - 2.0 * FIND_PAD_PT - counter - button * (if show_controls { 3.0 } else { 1.0 }))
++    let show_clear = width >= 220.0 && !fb.query.is_empty()
++    let show_case = show_controls && (!fb.query.is_empty() || fb.case_sensitive)
++    let close_btn = ui.Rect.new(pill.right() - FIND_PAD_PT - button, pill.y + (pill.h - FIND_BUTTON_HEIGHT_PT) * 0.5, button, FIND_BUTTON_HEIGHT_PT)
++    let next_btn = close_btn.offset(-button, 0.0)
++    let prev_btn = next_btn.offset(-button, 0.0)
++    // These two are in the field, whose end is the start of the counter.
++    let clear_btn = prev_btn.offset(-counter - button, 0.0)
++    let case_btn = if show_clear { clear_btn.offset(-button, 0.0) } else { clear_btn }
++    FindPillLayout { pill, counter, field, show_controls, show_case, show_clear, case_btn, clear_btn, prev_btn, next_btn, close_btn }
+ }
+ 
+ priv fn emit_overlay_icon<Msg>(
+@@ -2860,162 +2889,92 @@ priv fn emit_overlay_icon<Msg>(
+     v.decorative()
+ }
+ 
+-priv fn emit_find_caret<Msg>(mut v: ui.View<Msg>, theme: Theme) {
+-    v.rect("caret", ui.Box {
+-        style: v.style(ui.Style { bg: .Some(srgb_to_ui(theme.cursor, 1.0)), corners: .Capsule }),
+-        w: .Fixed { pt: 1.5 },
+-        h: .Fixed { pt: 15.0 },
+-    })
++priv fn emit_find_icon<Msg>(mut v: ui.View<Msg>, ink: ui.Color) {
++    if std.os.target() is .MacOs {
++        emit_overlay_icon(mut v, "magnifyingglass", "", 16.0, 13.0, ink)
++        return
++    }
++    // Few fonts have the sign.
++    v.col("icon", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 } }) { mut v =>
++        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, 2.0, 9.0, 9.0), radius: 4.5, fill: ui.Color.clear(), border_w: 1.2, border_color: ink })
++        for k in 0u64..4u64 {
++            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(8.0 + k.to_f32(), 9.0 + k.to_f32(), 1.6, 1.6), fill: ink })
++        }
++    }
+     v.decorative()
+ }
+ 
+ priv fn emit_find_button<Msg>(
+-    mut v: ui.View<Msg>, state: PaneState, fb: FindBar, key: str, hit: OverlayHit, rect: ui.Rect,
++    mut v: ui.View<Msg>, state: PaneState, key: str, hit: OverlayHit, label: str, glyph: str, width: f32, ink: ui.Color, active: bool,
+ ) {
+-    let appearance = srgb_appearance(state.snap_theme.bg)
+-    let dark = appearance is .Dark
+-    let active = (hit is .FindCase) && fb.case_sensitive
+-    let disabled = ((hit is .FindPrev) || (hit is .FindNext)) && fb.matches.is_empty()
+-    let style = ui.Style { corners: .Squircle, radius: 6.0, overlay: true, blocks_input: false }
+-    let ink = overlay_ink(state.snap_theme, 0.72)
+-    if active {
+-        let panel = overlay_panel_fill(state.snap_theme.bg, appearance, 1.0)
+-        style.bg = .Some(if dark {
+-            ui.Color.over_srgb(panel, ui.Color.from_rgb(0xCB4050, 1.0), 0.28)
+-        } else {
+-            ui.Color.over_srgb(panel, ui.Color.from_rgb(0xC42B3E, 1.0), 0.14)
+-        })
+-        style.border_w = 0.5
+-        style.border = .Some(if dark { ui.Color.from_rgb(0xF0525F, 0.45) } else { ui.Color.from_rgb(0xC41E3A, 0.35) })
+-        ink = ui.Color.from_rgb(if dark { 0xE6E7EB } else { 0xC41E3A }, 1.0)
+-    } else if disabled {
+-        ink = ink.with_alpha(0.38)
+-    } else if state.overlay_hover == .Some(hit) {
+-        style.bg = .Some(if dark { ui.Color.from_rgb(0xFFFFFF, 0.04) } else { ui.Color.from_rgb(0x000000, 0.08) })
+-    }
++    let fill: Option<ui.Color> = if active { .Some(ui.Color.srgb(0u8, 153u8, 235u8, 0.20)) }
++        else if state.overlay_hover == .Some(hit) { .Some(overlay_ink(state.snap_theme, 0.08)) }
++        else { .None }
+     v.row(key, ui.Box {
+-        style: v.style(style), w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h }, align: .Center, justify: .Center,
++        w: .Fixed { pt: width }, h: .Fixed { pt: FIND_BUTTON_HEIGHT_PT }, align: .Center,
++        style: v.style(ui.Style { radius: 12.0, overlay: true, blocks_input: false, bg: fill }),
      }) { mut v =>
--        let available_width = std.f32.max(0.0, pane_width - FIND_PILL_MARGIN_PT * 2.0)
+-        match hit {
+-            .FindCase => {
+-                v.text("label", "Aa", v.style(ui.Style {
+-                    color: .Some(ink),
+-                    font: ui.Font.sized(11.5, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+-                    text_trim: .Cap,
+-                }))
+-            }
+-            .FindPrev => emit_overlay_icon(mut v, "chevron.up", "↑", 14.0, 10.5, ink),
+-            .FindNext => emit_overlay_icon(mut v, "chevron.down", "↓", 14.0, 10.5, ink),
+-            .FindClose => emit_overlay_icon(mut v, "xmark", "×", 14.0, 10.0, ink),
+-            _ => {}
+-        }
 +        v.describe(0u8, label)
 +        v.text_box("glyph", glyph, .Fill, .Hug, v.style(ui.Style {
-+            color: .Some(ink), font: ui.Font.aligned(if key == "case" { 12.0 } else { 15.0 }, ui.FACE_MEDIUM, .Center), text_trim: .Cap,
++            color: .Some(ink), font: ui.Font.aligned(if hit is .FindCase { 12.0 } else { 15.0 }, ui.FACE_MEDIUM, .Center), text_trim: .Cap,
 +        }))
 +        v.decorative()
-+    }
-+}
-+
-+priv fn emit_find_pill<Msg>(mut v: ui.View<Msg>, state: PaneState, find_bar: FindBar, pane_width: f32) {
-+    let layout = find_layout(pane_width)
-+    let dark = srgb_appearance(state.snap_theme.bg) is .Dark
+     }
+ }
+ 
+ priv fn emit_find_pill<Msg>(mut v: ui.View<Msg>, state: PaneState, find_bar: FindBar, pane_width: f32) {
+-    let layout = find_pill_layout(pane_width, find_bar.query.len())
++    let layout = find_pill_layout(pane_width, find_bar)
+     let dark = srgb_appearance(state.snap_theme.bg) is .Dark
 +    let panel = if dark { ui.Color.srgb(27u8, 32u8, 46u8, 1.0) } else { ui.Color.srgb(246u8, 248u8, 251u8, 0.98) }
 +    let accent = if dark { ui.Color.srgb(22u8, 113u8, 154u8, 1.0) } else { ui.Color.srgb(0u8, 98u8, 175u8, 1.0) }
 +    let ink = overlay_ink(state.snap_theme, 0.82)
 +    let quiet = overlay_ink(state.snap_theme, 0.64)
-+    v.col("term_find_wrap", ui.Box {
++    let button = layout.close_btn.w
+     v.col("term_find_wrap", ui.Box {
+-        style: v.style(ui.Style {
+-            pad: ui.Insets { left: FIND_PILL_MARGIN_PT, top: FIND_PILL_MARGIN_PT, right: FIND_PILL_MARGIN_PT, bottom: 0.0 },
+-        }),
 +        style: v.style(ui.Style { pad: ui.Insets { left: FIND_PILL_MARGIN_PT, top: FIND_PILL_MARGIN_PT, right: FIND_PILL_MARGIN_PT, bottom: 0.0 } }),
-+        w: .Fill, h: .Hug, align: .End,
-+    }) { mut v =>
+         w: .Fill, h: .Hug, align: .End,
+     }) { mut v =>
          v.row("term_find_pill", ui.Box {
--            style: overlay_pill_style(mut v, state.snap_theme, ui.Insets.xy(14.0, 0.0), 0.84, pane_frost(state)),
--            w: .Hug,
--            h: .Fixed { pt: FIND_PILL_HEIGHT_PT },
--            min_w: std.f32.min(FIND_PILL_MIN_WIDTH_PT, available_width),
--            max_w: FIND_PILL_MAX_WIDTH_PT,
--            gap: 8.0,
--            align: .Center,
-+            style: v.style(ui.Style {
-+                pad: ui.Insets.xy(5.0, 0.0), bg: .Some(panel), corners: .Capsule,
+             style: v.style(ui.Style {
+-                pad: ui.Insets { left: 10.0, top: 0.0, right: FIND_RIGHT_PAD, bottom: 0.0 },
+-                corners: .Squircle, radius: 11.0, blocks_input: false,
+-                shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if dark { 0.48 } else { 0.20 },
+-                ..overlay_surface(state.snap_theme, pane_frost(state))
++                pad: ui.Insets.xy(FIND_PAD_PT, 0.0), bg: .Some(panel), corners: .Capsule,
 +                border: .Some(overlay_ink(state.snap_theme, 0.16)), border_w: 0.8,
 +                shadow_blur: 13.0, shadow_dy: 6.0, shadow_alpha: 0.54,
 +                clip_children: true, overlay: true, blocks_input: false,
-+            }),
-+            w: .Fixed { pt: layout.width }, h: .Fixed { pt: FIND_PILL_HEIGHT_PT }, align: .Center,
+             }),
+             w: .Fixed { pt: layout.pill.w }, h: .Fixed { pt: layout.pill.h }, align: .Center,
          }) { mut v =>
-             v.describe(0u8, a11y_find_desc(find_bar))
+-            let case_label = if find_bar.case_sensitive { ", case sensitive" } else { ", case insensitive" }
+-            v.describe(0u8, "${a11y_find_desc(find_bar)}${case_label}")
 -            let quiet_ink = overlay_ink(state.snap_theme, 0.72)
--            emit_find_icon(mut v, quiet_ink)
--            let query_font = ui.Font.sized(13.0, ui.FACE_REGULAR)
--            if find_bar.query.is_empty() {
--                v.text("q", "Find...", v.style(ui.Style {
--                    color: .Some(overlay_ink(state.snap_theme, 0.58)),
--                    font: query_font,
--                    text_trim: .Cap,
+-            emit_overlay_icon(mut v, "magnifyingglass", "⌕", 14.0, 12.5, quiet_ink)
+-            v.spacer("icon_gap", .Fixed { pt: 7.0 }, .Hug)
+-            v.row("query", ui.Box {
+-                style: v.style(ui.Style { clip_children: true }),
+-                w: .Fill, h: .Fill, align: .Center,
++            v.describe(0u8, a11y_find_desc(find_bar))
 +            v.row("field", ui.Box {
 +                style: v.style(ui.Style {
 +                    pad: ui.Insets { left: 8.0, right: 0.0, top: 0.0, bottom: 0.0 },
@@ -360,78 +436,118 @@ index 76e117617..c6abe45f6 100644
 +                    border: .Some(accent), border_w: 0.8, clip_children: true, overlay: true, blocks_input: false,
 +                }),
 +                w: .Fixed { pt: layout.field }, h: .Fixed { pt: 28.0 }, align: .Center,
-+            }) { mut v =>
+             }) { mut v =>
+-                let query_font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+-                if find_bar.query.is_empty() {
+-                    if state.focused && !find_bar.all_selected {
+-                        emit_find_caret(mut v, state.snap_theme)
+-                        v.spacer("caret_gap", .Fixed { pt: 2.0 }, .Hug)
+-                    }
+-                    v.text("q", "Find...", v.style(ui.Style {
+-                        color: .Some(overlay_ink(state.snap_theme, 0.58)),
+-                        font: query_font,
+-                        text_trim: .Cap,
+-                    }))
+-                } else if find_bar.all_selected {
+-                    let (selection_background, selection_alpha) = rn_selection_paint(state)
+-                    let chip_fill = ui.Color.over_srgb(
+-                        srgb_to_ui(state.snap_theme.bg, 1.0),
+-                        srgb_to_ui(selection_background, 1.0),
+-                        selection_alpha,
+-                    )
+-                    let chip_style = v.style(ui.Style {
+-                        bg: .Some(chip_fill),
+-                        radius: 5.0,
+-                        pad: ui.Insets.xy(4.0, 1.0),
+-                        overlay: true,
+-                        blocks_input: false,
+-                    })
+-                    let chip_text_style = v.style(ui.Style {
+-                        color: .Some(srgb_to_ui(state.selection_fg_override ?? state.snap_theme.fg, 1.0)),
+-                        font: query_font,
+-                        text_trim: .Cap,
+-                    })
+-                    v.row("term_find_sel", ui.Box { style: chip_style, w: .Hug, h: .Hug, align: .Center }) { mut v =>
+-                        v.text("q", find_bar.query, chip_text_style)
+-                    }
+-                } else {
+-                    v.text("q", find_bar.query, v.style(ui.Style {
+-                        color: .Some(srgb_to_ui(state.snap_theme.fg, 1.0)),
+-                        font: query_font,
+-                        text_trim: .Cap,
+-                    }))
+-                    if state.focused {
+-                        v.spacer("caret_gap", .Fixed { pt: 1.5 }, .Hug)
+-                        emit_find_caret(mut v, state.snap_theme)
+-                    }
 +                if layout.field >= 100.0 { emit_find_icon(mut v, quiet) }
 +                let empty = find_bar.query.is_empty()
 +                v.text_box("q", if empty { if layout.field >= 145.0 { "Find in scrollback" } else { "Find" } } else { find_bar.query.clone() }, .Fill, .Hug, v.style(ui.Style {
 +                    color: .Some(if empty { quiet } else { overlay_ink(state.snap_theme, 1.0) }),
 +                    bg: if find_bar.all_selected && !empty { .Some(overlay_ink(state.snap_theme, 0.20)) } else { .None },
 +                    font: ui.Font.sized(12.5, ui.FACE_REGULAR), text_trim: .Cap,
-                 }))
--            } else if find_bar.all_selected {
--                let (selection_background, selection_alpha) = rn_selection_paint(state)
--                let chip_fill = ui.Color.over_srgb(
--                    srgb_to_ui(state.snap_theme.bg, 1.0),
--                    srgb_to_ui(selection_background, 1.0),
--                    selection_alpha,
--                )
--                let chip_style = v.style(ui.Style {
--                    bg: .Some(chip_fill),
--                    radius: 5.0,
--                    pad: ui.Insets.xy(4.0, 1.0),
--                    overlay: true,
--                    blocks_input: false,
--                })
--                let chip_text_style = v.style(ui.Style {
--                    color: .Some(srgb_to_ui(state.selection_fg_override ?? state.snap_theme.fg, 1.0)),
--                    font: query_font,
--                    text_trim: .Cap,
--                })
--                v.row("term_find_sel", ui.Box { style: chip_style, w: .Hug, h: .Hug, align: .Center }) { mut v =>
--                    v.text("q", find_bar.query, chip_text_style)
-+                if layout.controls && (!empty || find_bar.case_sensitive) {
-+                    find_button(mut v, "case", if find_bar.case_sensitive { "Match case on, Alt C" } else { "Match case off, Alt C" }, "Aa", layout.button, if find_bar.case_sensitive { accent } else { ink }, find_bar.case_sensitive)
++                }))
++                if layout.show_case {
++                    emit_find_button(mut v, state, "case", .FindCase, if find_bar.case_sensitive { "Match case on, Alt C" } else { "Match case off, Alt C" }, "Aa", button, if find_bar.case_sensitive { accent } else { ink }, find_bar.case_sensitive)
                  }
--            } else {
--                v.text("q", find_bar.query, v.style(ui.Style {
--                    color: .Some(srgb_to_ui(state.snap_theme.fg, 1.0)),
--                    font: query_font,
++                if layout.show_clear { emit_find_button(mut v, state, "clear", .FindClear, "Clear search, Control U", "×", button, quiet, false) }
+             }
+-            v.spacer("counter_gap", .Fixed { pt: 6.0 }, .Hug)
+-            let missed = !find_bar.query.is_empty() && find_bar.matches.is_empty()
+-            // Fixed-row layout shrinks this sole Hug child to the remaining width; clip overflowing glyphs.
+-            v.row("cnt", ui.Box {
+-                w: .Hug, h: .Hug, align: .Center,
+-                style: v.style(ui.Style { clip_children: true }),
+-            }) { mut v =>
+-                v.text("t", rn_format_find_counter(find_bar), v.style(ui.Style {
+-                    color: .Some(if missed { ui.Color.from_rgb(if dark { 0xFFA4AC } else { 0x8A2433 }, 1.0) } else { quiet_ink }),
+-                    font: ui.Font.sized(11.0, ui.FACE_TABULAR_MONO),
 -                    text_trim: .Cap,
-+                if layout.clear && !empty { find_button(mut v, "clear", "Clear search, Control U", "×", layout.button, quiet, false) }
-+            }
 +            if layout.counter > 0.0 {
 +                v.text_box("cnt", rn_format_find_counter(find_bar), .Fixed { pt: layout.counter }, .Hug, v.style(ui.Style {
 +                    color: .Some(quiet), font: ui.Font.aligned(11.5, ui.FACE_MEDIUM, .Center), text_trim: .Cap,
                  }))
              }
--            v.spacer("push", .Fill, .Hug)
--            v.text("cnt", rn_format_find_counter(find_bar), v.style(ui.Style {
--                color: .Some(quiet_ink),
--                font: ui.Font.sized(11.5, ui.FACE_TABULAR_MONO),
--                text_trim: .Cap,
--            }))
-+            if layout.controls {
+             if layout.show_controls {
+-                v.spacer("divider_gap", .Fixed { pt: 6.0 }, .Hug)
+-                v.rect("divider", ui.Box {
+-                    style: v.style(ui.Style {
+-                        bg: .Some(if dark { ui.Color.from_rgb(0xFFFFFF, 0.018) } else { ui.Color.from_rgb(0x000000, 0.12) }),
+-                        overlay: true, blocks_input: false,
+-                    }),
+-                    w: .Fixed { pt: 0.5 }, h: .Fixed { pt: 14.0 },
+-                })
+-                v.decorative()
+-                v.spacer("case_gap", .Fixed { pt: 4.0 }, .Hug)
+-                emit_find_button(mut v, state, find_bar, "case_btn", .FindCase, layout.case_btn)
+-                v.spacer("prev_gap", .Fixed { pt: layout.prev_btn.x - layout.case_btn.right() }, .Hug)
+-                emit_find_button(mut v, state, find_bar, "prev_btn", .FindPrev, layout.prev_btn)
+-                v.spacer("next_gap", .Fixed { pt: layout.next_btn.x - layout.prev_btn.right() }, .Hug)
+-                emit_find_button(mut v, state, find_bar, "next_btn", .FindNext, layout.next_btn)
+-                v.spacer("close_gap", .Fixed { pt: layout.close_btn.x - layout.next_btn.right() }, .Hug)
+-                emit_find_button(mut v, state, find_bar, "close_btn", .FindClose, layout.close_btn)
 +                let arrow = if find_bar.matches.is_empty() { overlay_ink(state.snap_theme, 0.42) } else { ink }
-+                find_button(mut v, "prev", "Previous match, Shift Enter", "⌃", layout.button, arrow, false)
-+                find_button(mut v, "next", "Next match, Enter", "⌄", layout.button, arrow, false)
-+            }
-+            find_button(mut v, "close", "Close Find, Escape", "×", layout.button, ink, false)
++                emit_find_button(mut v, state, "prev", .FindPrev, "Previous match, Shift Enter", "⌃", button, arrow, false)
++                emit_find_button(mut v, state, "next", .FindNext, "Next match, Enter", "⌄", button, arrow, false)
+             }
++            emit_find_button(mut v, state, "close", .FindClose, "Close Find, Escape", "×", button, ink, false)
          }
      }
  }
-@@ -2911,7 +2947,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -3240,7 +3199,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
      let rows: u64 = state.snap.rows.len()
      let cols: u64 = state.snap.size.cols
-
+ 
 -    let top_abs: u64 = rn_viewport_abs_row(state.snap, 0u64)
 +    let top_abs: u64 = rn_viewport_abs_row(state.snap, state.snap_abs.view_of(), 0u64)
      let match_cursor: u64 = match state.overlay {
          .Find(fb) => {
              if cols > 0u64 && rows > 0u64 && fb.matches.len() > 0u64 {
 diff --git a/session.blood b/session.blood
+index c5aa0cf..e468ae1 100644
 --- a/session.blood
 +++ b/session.blood
-@@ -7,7 +7,7 @@
+@@ -7,7 +7,7 @@ priv const se_BLINK_PERIOD_NS: u64 = 530_000_000u64
  priv const se_BLINK_IDLE_STOP_NS: u64 = 60_000_000_000u64
  /// Maximum duration a DEC 2026 synchronized-output hold defers snapshot publication (1 s).
  pub const SYNC_HOLD_MAX_NS: u64 = 1_000_000_000u64
@@ -440,7 +556,16 @@ diff --git a/session.blood b/session.blood
  priv const se_FIND_DEBOUNCE_NS: u64 = 50_000_000u64
  priv const se_DEFAULT_SCROLLBACK_LINES: u64 = 10_000u64
  priv const se_DEFAULT_FONT_SIZE_PT: f32 = 13.0
-@@ -161,6 +161,13 @@
+@@ -128,7 +128,7 @@ pub enum PaneAction {
+ priv const se_MAX_ITERM2_COPY_B64_BYTES: u64 = 1_048_576u64
+ 
+ @derive(Copy, Eq)
+-priv enum OverlayHit { FindBody, FindCase, FindPrev, FindNext, FindClose, PasteCancel, PasteConfirm }
++priv enum OverlayHit { FindBody, FindCase, FindClear, FindPrev, FindNext, FindClose, PasteCancel, PasteConfirm }
+ 
+ /// Complete state of one terminal pane.
+ pub struct PaneState {
+@@ -154,6 +154,13 @@ pub struct PaneState {
      priv view_width_pt: f32,
      priv view_h_pt: f32,
      priv scrollbar: ScrollbarPhase = .Hidden,
@@ -454,15 +579,7 @@ diff --git a/session.blood b/session.blood
      selection: Option<vt.Selection>,
      sel_line_range: Option<(u64, u64)>,
      selection_from_hold: bool,
-@@ -174,6 +181,7 @@
-     priv safepaste_focus_pending: bool = false,
-     priv safepaste_mouse_release: Option<PendingMouseRelease> = .None,
-     priv safepaste_held_mouse: Option<vt.MouseButton> = .None,
-+    find_pressed: bool = false,
-     find_dirty: bool,
-     find_dirty_since_ns: u64,
-     drag: DragState,
-@@ -188,6 +196,11 @@
+@@ -189,6 +196,11 @@ pub struct PaneState {
      blink_epoch_ns: u64,
      cursor_blink_on: bool,
      priv compress_pending: bool,
@@ -474,7 +591,7 @@ diff --git a/session.blood b/session.blood
      priv compressed_since_trim: bool,
      priv last_compress_ns: Option<u64>,
      priv last_tick_compressed: u64,
-@@ -208,6 +221,11 @@
+@@ -209,6 +221,11 @@ pub struct PaneState {
      pub dim_alpha: f32 = 0.0,
      pub cursor_blink_enabled: bool = true,
      pub copy_on_select: bool = false,
@@ -486,10 +603,10 @@ diff --git a/session.blood b/session.blood
      /// When `true`, rows with RTL or Arabic-Indic scalars reorder visually via `vt.bidi_reorder_line`
      /// with `L4` bracket mirroring during rendering and pointer-column mapping (disabled by default
      /// so multi-pane TUIs and apps performing their own visual reordering remain untouched until
-@@ -410,7 +428,39 @@
+@@ -392,7 +409,39 @@ priv fn default_view_width(metrics: CellMetrics, cols: u64) -> f32 {
      cols.to_f32() * cell_width + padding_x * 2.0
  }
-
+ 
 +pub fn PaneState.configure_paste(mut state: PaneState, sanitize_controls: bool, confirm_large: bool) {
 +    state.sanitize_control_codes = sanitize_controls
 +    state.confirm_large_pastes = confirm_large
@@ -526,35 +643,35 @@ diff --git a/session.blood b/session.blood
      if state.term.is_alt_screen() || !(state.snap.screen is .Primary) {
          return .None
      }
-@@ -479,6 +529,7 @@
+@@ -461,6 +510,7 @@ priv fn clear_scrollbar_hover_outside(
  }
-
+ 
  priv fn note_scrollbar_scroll(mut state: PaneState, now_ns: u64) {
 +    if !state.scrollbar_enabled { return }
      if (state.scrollbar is .Hovered) || (state.drag is .Scrollbar) {
          return
      }
-@@ -868,7 +919,7 @@
+@@ -849,7 +899,7 @@ priv fn se_sync_sel_line_range(mut state: PaneState, from_snap: bool) {
              if sel.kind is vt.SelectionKind.Line {
                  if from_snap {
                      let (sa, ea) = sel.ordered()
 -                    .Some(rn_line_sel_bounds(state.snap, state.snap_top_continued, sa.abs_row, ea.abs_row))
 +                    .Some(rn_line_sel_bounds(state.snap, state.snap_abs.view_of(), state.snap_top_continued, sa.abs_row, ea.abs_row))
                  } else {
-                     .Some(se_compute_line_range_term(state.term, sel))
-                 }
-@@ -1073,6 +1124,7 @@
+                     match state.term.modes.screen {
+                         .Primary => state.term.primary.selection_line_range(sel),
+@@ -1057,6 +1107,7 @@ pub fn PaneState.selected_html(state: PaneState) -> Option<str> {
  }
-
+ 
  priv fn se_current_selected_text(state: PaneState) -> str {
 +    if state.term.sink.tsp_selected() is .Some(text) { return text }
      if state.sync_hold_since_ns is .Some(_) {
          match state.selection {
              .Some(sel) => if !state.selection_from_hold {
-@@ -1113,14 +1165,9 @@
+@@ -1097,14 +1148,9 @@ priv fn se_strip_trailing_newlines(text: str) -> str {
      text[0u64..end].clone()
  }
-
+ 
 -priv fn se_snap_row_id(snap: vt.Snapshot, abs_row: u64) -> Option<vt.RowId> {
 -    let rows: u64 = snap.rows.len()
 -    if rows == 0u64 { return .None }
@@ -567,10 +684,10 @@ diff --git a/session.blood b/session.blood
 +    let row: u64 = rn_view_row_of(snap, map, abs_row) ?? return .None
 +    .Some(snap.rows[row].key.id)
  }
-
+ 
  priv fn se_screen_has_scrollback(term: vt.Terminal) -> bool {
-@@ -1205,6 +1252,8 @@
-
+@@ -1189,6 +1235,8 @@ priv fn se_remap_held_selection(
+ 
  priv fn se_refresh_snapshot(mut state: PaneState) {
      let prev_screen: vt.ActiveScreen = state.snap.screen
 +    // A folded view's rows are not where the terminal would look for them again.
@@ -578,7 +695,7 @@ diff --git a/session.blood b/session.blood
      if state.selection_from_hold {
          match state.selection {
              .Some(sel) => {
-@@ -1238,6 +1287,8 @@
+@@ -1222,6 +1270,8 @@ priv fn se_refresh_snapshot(mut state: PaneState) {
      state.held_sel_row_ids = .None
      state.held_anchor_row_id = .None
      state.term.snapshot_into(mut state.snap)
@@ -587,7 +704,7 @@ diff --git a/session.blood b/session.blood
      state.term.clear_dirty()
      let sel_fg_changed: bool = state.selection_fg_override != state.live_selection_fg_override
      state.selection_bg_override = state.live_selection_bg_override
-@@ -1297,6 +1348,7 @@
+@@ -1281,6 +1331,7 @@ priv fn se_refresh_media(mut state: PaneState) {
              state.term,
              state.snap.screen is vt.ActiveScreen.Alternate,
              state.snap_evicted_rows,
@@ -595,10 +712,10 @@ diff --git a/session.blood b/session.blood
              state.snap.scroll.scrollback_len,
              state.snap.scroll.viewport_offset,
              state.snap.scroll.viewport_rows,
-@@ -1615,7 +1667,181 @@
+@@ -1590,7 +1641,181 @@ priv fn se_term_row_line_size(term: vt.Terminal, row: u64) -> vt.LineSize {
      }
  }
-
+ 
 +// Folding: the view leaves rows out and shows rows from further up in their place.
 +
 +/// Reflow keeps only the first row ID of each logical line. Continuations
@@ -777,17 +894,17 @@ diff --git a/session.blood b/session.blood
      let total: u64 = state.term.total_rows()
      let rows: u64 = state.term.rows()
      let base: u64 = if total > rows { total - rows } else { 0u64 }
-@@ -1627,6 +1853,7 @@
+@@ -1602,6 +1827,7 @@ priv fn se_viewport_abs_row(state: PaneState, row: u64) -> u64 {
  }
-
+ 
  priv fn se_scroll_to_top_abs_row(mut state: PaneState, target_abs_row: u64) {
 +    state.wheel_pending = 0i64
      if state.term.is_alt_screen() {
          return
      }
-@@ -1652,9 +1879,13 @@
+@@ -1627,9 +1853,13 @@ priv fn se_scroll_to_top_abs_row(mut state: PaneState, target_abs_row: u64) {
  }
-
+ 
  priv fn se_ensure_abs_row_visible(mut state: PaneState, target_abs_row: u64) {
 +    se_unfold_at(mut state, target_abs_row)
      let top: u64 = se_viewport_abs_row(state, 0u64)
@@ -800,18 +917,18 @@ diff --git a/session.blood b/session.blood
          return
      }
      let margin: u64 = rows / 3u64
-@@ -1749,6 +1980,7 @@
+@@ -1733,6 +1963,7 @@ priv fn mark_find_glyph_ink_dirty(mut state: PaneState) {
  }
-
+ 
  priv fn se_note_activity(mut state: PaneState, now_ns: u64) {
 +    state.wheel_pending = 0i64
      state.last_activity_ns = now_ns
      state.blink_epoch_ns = now_ns
      if !state.cursor_blink_on {
-@@ -1945,6 +2177,15 @@
-     }
+@@ -1963,6 +2194,15 @@ priv fn visible_link_span(
+     if lo >= hi { .None } else { .Some((lo, hi)) }
  }
-
+ 
 +/// The cells `from` up to `to` of a row of the view name the file at `path`.
 +pub struct BareFile { pub row: u64, pub from: u64, pub to: u64, pub path: str }
 +
@@ -824,16 +941,16 @@ diff --git a/session.blood b/session.blood
  priv fn se_detect_link_at_cell(state: PaneState, row: u64, col: u64) -> Option<HoverLink> {
      if row >= state.snap.rows.len() {
          return .None
-@@ -2017,7 +2258,7 @@
+@@ -2081,7 +2321,7 @@ priv fn se_detect_link_at_cell(state: PaneState, row: u64, col: u64) -> Option<H
+         state.snap_cwd,
+         hit_byte - seg_start,
+     ) else {
+-        return .None
++        return se_bare_at(state, row, col)
      }
-
-     let .Some(hit_byte) = target_byte else { return .None }
--    let .Some(found) = detect_link_at(line, state.snap_cwd, hit_byte) else { return .None }
-+    let .Some(found) = detect_link_at(line, state.snap_cwd, hit_byte) else { return se_bare_at(state, row, col) }
      if !se_link_target_safe(found.target) {
          return .None
-     }
-@@ -2060,13 +2301,13 @@
+@@ -2127,13 +2367,13 @@ priv fn se_extract_snapshot_selection(state: PaneState, sel: vt.Selection) -> st
      let (line_sr, line_er) = if is_line {
          match state.sel_line_range {
              .Some(rng) => rng,
@@ -849,9 +966,9 @@ diff --git a/session.blood b/session.blood
      let method: ui.tokens.WidthMethod = state.snap_width_method
      let unmerged: [u64] = state.snap_unmerged_ri.view_of()
      let out: std.bytes.Bytes = std.bytes.Bytes.new()
-@@ -2115,6 +2356,10 @@
+@@ -2182,6 +2422,10 @@ priv fn se_extract_snapshot_selection(state: PaneState, sel: vt.Selection) -> st
  }
-
+ 
  priv fn se_encode_and_send_key(state: PaneState, ev: vt.KeyEvent, kitty: vt.KittyFlags, mut actions: Vec<PaneAction>) {
 +    if state.term.sink.tsp_key(ev) is .Some(body) {
 +        actions.push(PaneAction.SendBytes(se_bytes_from_str("\x1b_tsp;e;$body\x1b\\")))
@@ -860,39 +977,7 @@ diff --git a/session.blood b/session.blood
      let out: std.bytes.Bytes = std.bytes.Bytes.new()
      let encode_config: vt.KeyEncodeConfig = vt.KeyEncodeConfig {
          modes: state.term.modes(),
-@@ -2198,6 +2443,31 @@
-     }
- }
-
-+/// The pill takes pointer presses before VT mouse forwarding and selection.
-+priv fn se_click_find(mut state: PaneState, x: f32, y: f32, clicks: ClickKind) -> bool {
-+    if !(state.overlay is Overlay.Find(_)) || y < FIND_PILL_MARGIN_PT || y >= FIND_PILL_MARGIN_PT + FIND_PILL_HEIGHT_PT { return false }
-+    let width = if state.view_width_pt > 0.0 { state.view_width_pt } else { default_view_width(state.metrics, state.snap.size.cols) }
-+    let layout = find_layout(width)
-+    let right = width - FIND_PILL_MARGIN_PT
-+    if x < right - layout.width || x >= right { return false }
-+    let offset = right - 5.0 - x
-+    state.find_pressed = true
-+    state.hover = .None
-+    state.dirty = true
-+    if offset < layout.button { state.cancel_overlay(); return true }
-+    if !layout.controls { se_set_find_all_selected(mut state, clicks is .Double); return true }
-+    if offset < layout.button * 2.0 { state.find_next(1i64); return true }
-+    if offset < layout.button * 3.0 { state.find_next(-1i64); return true }
-+    let field = offset - layout.button * 3.0 - layout.counter
-+    if field < 0.0 { return true }
-+    let filled = match state.overlay { .Find(fb) => !fb.query.is_empty(), _ => false }
-+    if layout.clear && filled && field < layout.button { state.set_find_query(""); return true }
-+    let has_case = match state.overlay { .Find(fb) => filled || fb.case_sensitive, _ => false }
-+    if has_case && field < layout.button * (if layout.clear && filled { 2.0 } else { 1.0 }) { state.toggle_find_case(); return true }
-+    se_set_find_all_selected(mut state, clicks is .Double)
-+    true
-+}
-+
- priv fn se_handle_find_key(mut state: PaneState, ev: vt.KeyEvent) {
-     if ev.action is vt.KeyAction.Release {
-         return
-@@ -2209,6 +2479,10 @@
+@@ -2305,6 +2549,10 @@ priv fn se_handle_find_key(mut state: PaneState, ev: vt.KeyEvent) {
          }
          return
      }
@@ -903,7 +988,7 @@ diff --git a/session.blood b/session.blood
      if ev.key is vt.Key.Enter {
          if !has_cmd_mod {
              let dir: i64 = if ev.mods.shift { -1i64 } else { 1i64 }
-@@ -2239,6 +2513,10 @@
+@@ -2335,6 +2583,10 @@ priv fn se_handle_find_key(mut state: PaneState, ev: vt.KeyEvent) {
          _ => {}
      }
      if ev.key is vt.Key.Char(cp) {
@@ -914,7 +999,7 @@ diff --git a/session.blood b/session.blood
          if ev.mods.alt && !ev.mods.ctrl && !ev.mods.super_key && (cp == 99u32 || cp == 67u32) {
              state.toggle_find_case()
              return
-@@ -2568,7 +2846,8 @@
+@@ -2667,7 +2919,8 @@ priv fn se_term_visual_changed(state: PaneState) -> bool {
          || se_screen_evicted_rows(state.term) != state.snap_evicted_rows
          || state.selection_bg_override != state.live_selection_bg_override
          || state.selection_fg_override != state.live_selection_fg_override
@@ -924,7 +1009,7 @@ diff --git a/session.blood b/session.blood
          || state.selection != state.term.selection()
          || state.term.sink.title_str != state.snap_title
          || state.term.sink.cwd_str != state.snap_cwd
-@@ -2832,7 +3111,8 @@
+@@ -2940,7 +3193,8 @@ priv fn se_handle_resize(mut state: PaneState, width_pt: f32, height_pt: f32, no
          return
      }
      state.pending_resize = .Some(next)
@@ -932,12 +1017,30 @@ diff --git a/session.blood b/session.blood
 +    // A new target replaces the pending grid without delaying its deadline.
 +    if state.pending_resize_at_ns is .None { state.pending_resize_at_ns = .Some(now_ns) }
  }
-
+ 
  /// Replaces `overlay` with a fresh `SafePaste` prompt for `text`, clearing pointer
-@@ -3030,6 +3310,23 @@
+@@ -3082,13 +3336,14 @@ priv fn se_clear_overlay_pointer(mut state: PaneState) {
+ priv fn se_find_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
+     let .Find(fb) = state.overlay else { return .None }
+     let (width, _) = rn_pane_dims(state)
+-    let layout = find_pill_layout(width, fb.query.len())
++    let layout = find_pill_layout(width, fb)
+     if !layout.pill.contains(x, y) { return .None }
++    if layout.close_btn.contains(x, y) { return .Some(.FindClose) }
++    if layout.show_clear && layout.clear_btn.contains(x, y) { return .Some(.FindClear) }
++    if layout.show_case && layout.case_btn.contains(x, y) { return .Some(.FindCase) }
+     if layout.show_controls {
+-        if layout.case_btn.contains(x, y) { return .Some(.FindCase) }
+         if layout.prev_btn.contains(x, y) { return .Some(.FindPrev) }
+         if layout.next_btn.contains(x, y) { return .Some(.FindNext) }
+-        if layout.close_btn.contains(x, y) { return .Some(.FindClose) }
+     }
+     .Some(.FindBody)
+ }
+@@ -3265,6 +3520,23 @@ priv fn se_handle_safepaste_input(
      }
  }
-
+ 
 +/// Step by whole rows so selection and link hit tests always use the displayed grid.
 +priv fn se_wheel_step(mut state: PaneState, now_ns: u64) {
 +    let pending = state.wheel_pending
@@ -958,7 +1061,7 @@ diff --git a/session.blood b/session.blood
  /// Processes one translated `PaneInput`, mutating pane state and appending outbound `PaneAction`s.
  /// Automatically publishes any pending deferred snapshot first so hit-testing, selection, copy,
  /// and find see the live terminal state (still paused while DEC 2026 holds output).
-@@ -3058,9 +3355,27 @@
+@@ -3296,9 +3568,27 @@ pub fn PaneState.handle_input(
                  se_handle_find_key(mut state, ev)
                  return
              }
@@ -986,11 +1089,10 @@ diff --git a/session.blood b/session.blood
                  return
              }
              if !(ev.action is vt.KeyAction.Release) && state.term.viewport_offset() > 0u64 {
-@@ -3087,6 +3402,16 @@
-                     state.term.scroll(vt.ScrollTarget.Bottom)
+@@ -3326,6 +3616,16 @@ pub fn PaneState.handle_input(
                      state.compress_pending = true
                      se_request_snapshot(mut state)
-+                }
+                 }
 +                if state.term.sink.tsp_keep(text, false) {
 +                    se_request_snapshot(mut state)
 +                    state.dirty = true
@@ -1000,10 +1102,11 @@ diff --git a/session.blood b/session.blood
 +                if state.term.sink.tsp_insert(text) is .Some(edit) {
 +                    actions.push(PaneAction.SendBytes(se_bytes_from_str("\x1b_tsp;e;$edit\x1b\\")))
 +                    return
-                 }
++                }
                  if !composed {
                      let (cp, step) = se_decode_scalar(text, 0u64, text.len())
-@@ -3127,6 +3452,7 @@
+                     if step == text.len() && !(cp == 0xFFFDu32 && step == 1u64) && cp >= 32u32 && cp != 127u32 {
+@@ -3365,6 +3665,7 @@ pub fn PaneState.handle_input(
              }
          }
          .Focus(focused) => {
@@ -1011,16 +1114,15 @@ diff --git a/session.blood b/session.blood
              se_apply_focus_local(mut state, focused, now_ns)
              let out: std.bytes.Bytes = std.bytes.Bytes.new()
              vt.encode_focus_into(focused, state.term.modes(), mut out)
-@@ -3144,6 +3470,8 @@
-             }
-         }
-         .PointerDown { button, col: raw_col, row, x_pt, y_pt, clicks, mods } => {
-+            state.find_pressed = false
-+            if button is .Left && se_click_find(mut state, x_pt, y_pt, clicks) { return }
-             se_set_find_all_selected(mut state, false)
-             let col: u64 = se_remap_ptr_col(state, row, raw_col)
-             se_note_activity(mut state, now_ns)
-@@ -3166,9 +3494,10 @@
+@@ -3404,6 +3705,7 @@ pub fn PaneState.handle_input(
+                         state.overlay_swallowed = state.overlay_swallowed & (255u8 ^ bit)
+                         state.pty_held_buttons = state.pty_held_buttons & (255u8 ^ bit)
+                         state.overlay_press = hit
++                        if hit == .Some(.FindBody) { se_set_find_all_selected(mut state, clicks is .Double) }
+                     } else {
+                         if button is .Left { state.overlay_press = .None }
+                         if bit != 0u8 && (state.pty_held_buttons & bit) == 0u8 {
+@@ -3443,9 +3745,10 @@ pub fn PaneState.handle_input(
                  }
                  return
              }
@@ -1032,7 +1134,7 @@ diff --git a/session.blood b/session.blood
                  if plain_click && scrollbar_visible {
                      if scrollbar_hit(state, x_pt, y_pt) is .Some(geometry) {
                          let on_thumb = y_pt >= geometry.thumb_top && y_pt <= geometry.thumb_top + geometry.thumb_height
-@@ -3188,7 +3517,7 @@
+@@ -3465,7 +3768,7 @@ pub fn PaneState.handle_input(
                      let rows: u64 = state.snap.rows.len()
                      if rows == 0u64 { return }
                      let cr: u64 = if row >= rows { rows - 1u64 } else { row }
@@ -1041,7 +1143,7 @@ diff --git a/session.blood b/session.blood
                  } else {
                      let rows: u64 = state.term.rows()
                      let cr: u64 = if rows == 0u64 { 0u64 } else if row >= rows { rows - 1u64 } else { row }
-@@ -3210,7 +3539,7 @@
+@@ -3488,7 +3791,7 @@ pub fn PaneState.handle_input(
                                  .Some((aid, _)) => .Some(aid),
                                  .None => match state.held_anchor_row_id {
                                      .Some(aid) => .Some(aid),
@@ -1050,11 +1152,9 @@ diff --git a/session.blood b/session.blood
                                  },
                              }
                          } else {
-@@ -3300,7 +3629,15 @@
+@@ -3596,6 +3899,13 @@ pub fn PaneState.handle_input(
+                 }
              }
-         }
-         .PointerMove { col: raw_col, row, x_pt, y_pt, mods } => {
-+            if state.find_pressed { return }
              let col: u64 = se_remap_ptr_col(state, row, raw_col)
 +            if state.term.sink.tsp_gesture(state.snap, row, col, state.metrics.cell_w.to_u64(), state.metrics.cell_h.to_u64(), false) is .Some(body) { se_hold_event(body, mut actions); return }
 +            if state.term.sink.tsp_slide(col, false) is .Some(body) { se_hold_event(body, mut actions); return }
@@ -1066,7 +1166,7 @@ diff --git a/session.blood b/session.blood
              let modes: vt.Modes = state.term.modes()
              match state.drag {
                  .LocalSelecting { anchor, anchor_row_id, screen, kind, moved, drag_moved_ptr: _ } => {
-@@ -3312,7 +3649,7 @@
+@@ -3607,7 +3917,7 @@ pub fn PaneState.handle_input(
                          let rows: u64 = state.snap.rows.len()
                          if rows == 0u64 { return }
                          let cr: u64 = if row >= rows { rows - 1u64 } else { row }
@@ -1075,11 +1175,17 @@ diff --git a/session.blood b/session.blood
                      } else {
                          (se_viewport_abs_row(state, row), anchor_row_id)
                      }
-@@ -3400,13 +3737,26 @@
+@@ -3708,6 +4018,7 @@ pub fn PaneState.handle_input(
+                 if se_find_hit(state, x_pt, y_pt) == .Some(pressed) {
+                     match pressed {
+                         .FindCase => state.toggle_find_case(),
++                        .FindClear => state.set_find_query(""),
+                         .FindPrev => state.find_next(-1),
+                         .FindNext => state.find_next(1),
+                         .FindClose => state.cancel_overlay(),
+@@ -3721,12 +4032,24 @@ pub fn PaneState.handle_input(
+                 return
              }
-         }
-         .PointerUp { button, col: raw_col, row, x_pt, y_pt, mods } => {
-+            if state.find_pressed && button is .Left { state.find_pressed = false; return }
              let col: u64 = se_remap_ptr_col(state, row, raw_col)
 +            if state.term.sink.tsp_gesture(state.snap, row, col, state.metrics.cell_w.to_u64(), state.metrics.cell_h.to_u64(), true) is .Some(body) { se_hold_event(body, mut actions); return }
 +            if state.term.sink.tsp_slide(col, true) is .Some(body) { se_hold_event(body, mut actions); return }
@@ -1102,7 +1208,7 @@ diff --git a/session.blood b/session.blood
                          if state.copy_on_select {
                              let selected: str = se_current_selected_text(state)
                              if selected.len() > 0u64 {
-@@ -3471,6 +3821,11 @@
+@@ -3777,6 +4100,11 @@ pub fn PaneState.handle_input(
                  return
              }
              let modes: vt.Modes = state.term.modes()
@@ -1114,7 +1220,7 @@ diff --git a/session.blood b/session.blood
              let wheel_btn: vt.MouseButton = if clamped > 0i64 {
                  vt.MouseButton.WheelUp
              } else {
-@@ -3508,19 +3863,19 @@
+@@ -3814,19 +4142,19 @@ pub fn PaneState.handle_input(
                  }
                  return
              }
@@ -1125,13 +1231,12 @@ diff --git a/session.blood b/session.blood
 -                note_scrollbar_scroll(mut state, now_ns)
 -                state.compress_pending = true
 -                se_request_snapshot(mut state)
--            }
 +            if !state.smooth_scroll || state.wheel_pending == 0i64 || (clamped > 0i64) != (state.wheel_pending > 0i64) {
 +                state.wheel_next_ns = now_ns
 +                state.wheel_pending = clamped
 +            } else {
 +                state.wheel_pending = std.num.max(-se_MAX_LOCAL_SCROLL, std.num.min(se_MAX_LOCAL_SCROLL, state.wheel_pending + clamped))
-+            }
+             }
 +            se_wheel_step(mut state, now_ns)
          }
          .Resize { width_pt, height_pt } => {
@@ -1142,18 +1247,17 @@ diff --git a/session.blood b/session.blood
              se_note_activity(mut state, now_ns)
              if text.len() == 0u64 {
                  actions.push(PaneAction.RequestPaste)
-@@ -3528,6 +3883,10 @@
-             }
-             if state.overlay is Overlay.Find(_) {
+@@ -3836,15 +4164,24 @@ pub fn PaneState.handle_input(
                  state.set_find_query(std.text.concat(se_find_edit_base(state), text))
-+                return
-+            }
-+            if state.term.sink.tsp_insert(text) is .Some(edit) {
-+                actions.push(PaneAction.SendBytes(se_bytes_from_str("\x1b_tsp;e;$edit\x1b\\")))
                  return
              }
++            if state.term.sink.tsp_insert(text) is .Some(edit) {
++                actions.push(PaneAction.SendBytes(se_bytes_from_str("\x1b_tsp;e;$edit\x1b\\")))
++                return
++            }
              // When bracketed paste is off, strip trailing `\r`/`\n` before safety inspection so a
-@@ -3536,9 +3895,14 @@
+             // copied single line like `"echo hi\n"` becomes `"echo hi"` without immediately executing
+             // or popping a confirmation dialog. Internal newlines, C0/C1 control bytes, and
              // embedded `ESC[201~` still open `SafePaste`, and `confirm_paste` strips trailing
              // `\r`/`\n` again when `!bracketed_paste`.
              let bracketed: bool = state.term.modes().bracketed_paste
@@ -1169,7 +1273,7 @@ diff --git a/session.blood b/session.blood
                      let out: std.bytes.Bytes = std.bytes.Bytes.new()
                      vt.encode_paste_into(candidate, bracketed, mut out)
                      if out.len() > 0u64 {
-@@ -3546,7 +3910,7 @@
+@@ -3852,7 +4189,7 @@ pub fn PaneState.handle_input(
                      }
                  }
                  .Unsafe { has_newline: _, has_control, has_bracket_end } => {
@@ -1178,16 +1282,16 @@ diff --git a/session.blood b/session.blood
                  }
              }
          }
-@@ -3692,7 +4056,7 @@
-     }
+@@ -4019,7 +4356,7 @@ pub fn PaneState.cancel_pointer(mut state: PaneState) {
+     state.last_edge_scroll_ns = .None
  }
-
+ 
 -/// Replaces the active find query (opening the find bar if closed) and scrolls to the first match.
 +/// Replaces the active find query and starts at the newest match, nearest the prompt.
  /// While DEC 2026 synchronized output is holding the snapshot, the search and scroll are deferred
  /// until the snapshot publishes so live unpublished text is neither matched nor scrolled to.
  /// A no-op while `Overlay.SafePaste(_)` is open: leaves the find query and `dirty` unchanged.
-@@ -3716,16 +4080,17 @@
+@@ -4045,17 +4382,18 @@ pub fn PaneState.set_find_query(mut state: PaneState, query: str) {
          return
      }
      let matches: Vec<vt.SearchMatch> = se_run_search(state.term, query, case_sensitive)
@@ -1203,15 +1307,16 @@ diff --git a/session.blood b/session.blood
 +        active,
          case_sensitive,
      })
+     mark_find_glyph_ink_dirty(mut state)
 -    if first_row is .Some(abs_r) {
 +    if target is .Some(abs_r) {
          se_ensure_abs_row_visible(mut state, abs_r)
          se_request_snapshot(mut state)
      } else {
-@@ -3929,6 +4294,13 @@
+@@ -4262,6 +4600,13 @@ priv fn se_step_edge_scroll(mut state: PaneState, now_ns: u64) {
      }
  }
-
+ 
 +/// A structured editor shares the pane's blink preference and idle timer.
 +pub fn PaneState.editor_caret(state: PaneState) -> bool { state.cursor_blink_on }
 +
@@ -1222,9 +1327,9 @@ diff --git a/session.blood b/session.blood
  priv fn se_blink_active(state: PaneState, now_ns: u64) -> bool {
      if !state.cursor_blink_enabled || !state.focused {
          return false
-@@ -3938,10 +4310,12 @@
+@@ -4271,10 +4616,12 @@ priv fn se_blink_active(state: PaneState, now_ns: u64) -> bool {
  }
-
+ 
  /// Advances timers: 530 ms cursor blink (stopping solid after 60 s idle), 1 s DEC 2026
 -/// synchronized-output safety release, 50 ms coalesced find-bar refresh, debounced resize,
 +/// synchronized-output safety release, 50 ms coalesced find-bar refresh, throttled resize,
@@ -1234,12 +1339,12 @@ diff --git a/session.blood b/session.blood
      state.last_tick_compressed = 0u64
 +    se_wheel_step(mut state, now_ns)
      se_flush_safepaste_deferred(mut state, mut actions, true)
-
+ 
      // 1. Cursor blink.
-@@ -4002,10 +4376,10 @@
+@@ -4335,10 +4682,10 @@ pub fn PaneState.tick(mut state: PaneState, now_ns: u64, mut actions: Vec<PaneAc
          }
      }
-
+ 
 -    // 4. Debounced resize.
 +    // 4. Throttled resize.
      if state.pending_resize is .Some(next) {
@@ -1249,7 +1354,7 @@ diff --git a/session.blood b/session.blood
                  state.pending_resize = .None
                  state.pending_resize_at_ns = .None
                  se_apply_resize(mut state, next, mut actions)
-@@ -4072,12 +4446,14 @@
+@@ -4405,12 +4752,14 @@ priv fn se_min_opt_u64(a: Option<u64>, b: u64) -> Option<u64> {
  /// Returns the earliest monotonic deadline (in nanoseconds) at which [[PaneState.tick]] has work
  /// to perform, or `None` when no timer is active. Covers cursor blink (and its 60 s solid-on stop),
  /// DEC 2026 sync-hold safety release, deferred snapshot/find flushes, visible Kitty animations,
@@ -1262,22 +1367,22 @@ diff --git a/session.blood b/session.blood
      let best: Option<u64> = .None
 +    if state.wheel_pending != 0i64 { best = .Some(state.wheel_next_ns) }
 +    if state.term.sink.tsp_hold_deadline() is .Some(t) { best = se_min_opt_u64(best, t) }
-
+ 
      // 1. Cursor blink (and returning to solid-on after blur, disable, or idle stop).
      if !se_blink_active(state, now_ns) {
-@@ -4132,9 +4508,9 @@
+@@ -4465,9 +4814,9 @@ pub fn PaneState.next_tick_deadline_ns(state: PaneState, now_ns: u64) -> Option<
          }
      }
-
+ 
 -    // 4. Debounced resize.
 +    // 4. Throttled resize.
      if (state.pending_resize is .Some(_)) && (state.pending_resize_at_ns is .Some(at)) {
 -        best = se_min_opt_u64(best, se_sat_add_u64(at, se_RESIZE_DEBOUNCE_NS))
 +        best = se_min_opt_u64(best, se_sat_add_u64(at, se_RESIZE_INTERVAL_NS))
      }
-
+ 
      // 5. Drag-selection edge auto-scroll.
-@@ -4263,3 +4639,12 @@
+@@ -4596,3 +4945,12 @@ pub fn PaneState.release_gpu_media(mut state: PaneState, mut sh: ui.Window) need
      let results: Vec<MediaUploadResult> = Vec.new<MediaUploadResult>()
      execute_media_ops(move ops, mut sh, mut results)
  }
@@ -1290,198 +1395,30 @@ diff --git a/session.blood b/session.blood
 +    let text = state.term.sink.tsp_flush_input()
 +    if !text.is_empty() { actions.push(PaneAction.SendBytes(se_bytes_from_str(text))) }
 +}
-diff --git a/kitty_media.blood b/kitty_media.blood
-index 2b0c3ad79..b4b325c14 100644
---- a/kitty_media.blood
-+++ b/kitty_media.blood
-@@ -533,6 +533,43 @@ pub fn crop_rgba_rect(rgba: [u8], img_w: u32, img_h: u32, sx: u32, sy: u32, sw:
-     .Some(move out)
- }
-
-+/// Return only picture rows overlapping a possible fold in the primary buffer.
-+/// A virtual image occupies its printed placeholders. Resolve children against
-+/// original coordinates even if their parent is outside the candidate range.
-+pub fn kitty_fold_rows(term: vt.Terminal, first: u64, last: u64) -> Vec<u64> {
-+    let rows: Vec<u64> = []
-+    if last < first || term.kitty_placement_count() == 0u64 { return rows }
-+    let has_virtual = false
-+    let has_relative = false
-+    for place in term.sink.kitty.placements {
-+        if place.alt_screen { continue }
-+        if place.anchor is .Virtual { has_virtual = true }
-+        if place.anchor is .Relative { .. } { has_relative = true }
-+    }
-+    let runs: Vec<vt.KittyVirtualRun> = []
-+    if has_virtual {
-+        let start = if has_relative { 0u64 } else { first }
-+        let count = if has_relative { term.total_rows() } else { last - first + 1u64 }
-+        runs = vt.kitty_scan_rows(term.primary, start, count, [])
-+        for run in runs {
-+            let row = start + run.row
-+            if row >= first && row <= last { rows.push(row) }
-+        }
-+    }
-+    let positions = km_resolve_positions(
-+        term.sink.kitty.placements.view_of(), runs.view_of(), false, term.primary.evicted_rows,
-+    )
-+    for i in 0u64..positions.len() {
-+        if !positions[i].known || term.sink.kitty.placements[i].anchor is .Virtual { continue }
-+        let row = positions[i].row
-+        let height = std.num.max(1u64, term.sink.kitty.placements[i].rows.to_u64())
-+        let lo = std.num.max(first.to_i64(), row)
-+        let hi = std.num.min(last.to_i64() + 1i64, row + height.to_i64())
-+        if lo < hi { for y in lo.to_u64()..hi.to_u64() { rows.push(y) } }
-+    }
-+    rows
-+}
-+
- /// Resolve all visible Kitty graphics placements (`.Absolute`, `.Relative`, and `.Virtual` +
- /// `U+10EEEE` Unicode placeholder runs) into `out.draws`, clipped to `[0, grid_w] x [0, grid_h]`
- /// and sorted by `(z_index, key_a, key_b, seq)`. Zero heap allocs when `term` has no images/placements.
-@@ -540,6 +577,7 @@ pub fn resolve_kitty_snapshot(
-     term: vt.Terminal,
-     alt_screen: bool,
-     snap_evicted_rows: u64,
-+    folded_view: [u64],
-     sb_len: u64,
-     vp_offset: u64,
-     vp_rows: u64,
-@@ -607,7 +645,9 @@ pub fn resolve_kitty_snapshot(
-     }
-
-     if has_virtual {
--        out.virtual_runs = if alt_screen == term.is_alt_screen() {
-+        out.virtual_runs = if !folded_view.is_empty() {
-+            vt.kitty_scan_rows(term.primary, 0u64, 0u64, folded_view)
-+        } else if alt_screen == term.is_alt_screen() {
-             term.kitty_viewport_placeholders()
-         } else if alt_screen {
-             vt.kitty_scan_screen_placeholders(term.alt, term.palette)
-@@ -621,12 +661,22 @@ pub fn resolve_kitty_snapshot(
-
-     let vp_top_life: u64 = if alt_screen {
-         0u64
-+    } else if !folded_view.is_empty() {
-+        snap_evicted_rows
-     } else {
-         let top_in_buf: u64 = if vp_offset >= sb_len { 0u64 } else { sb_len - vp_offset }
-         vt.wrap_add_u64(snap_evicted_rows, top_in_buf)
-     }
-
--    let positions: Vec<KmRelPos> = if has_relative {
-+    let positions: Vec<KmRelPos> = if has_relative && !folded_view.is_empty() {
-+        // Relative offsets are measured before folding, even for virtual parents.
-+        let original = out.virtual_runs.clone()
-+        for i in 0u64..original.len() {
-+            let shown = original[i].row
-+            original[i].row = folded_view[shown]
-+        }
-+        km_resolve_positions(term.sink.kitty.placements.view_of(), original.view_of(), false, vp_top_life)
-+    } else if has_relative {
-         km_resolve_positions(
-             term.sink.kitty.placements.view_of(),
-             out.virtual_runs.view_of(),
-@@ -664,6 +714,19 @@ pub fn resolve_kitty_snapshot(
-                 },
-                 .Virtual => {},
-             }
-+            // Place images in the same projected rows as the text. Resolve
-+            // before clipping so an image above the old viewport can appear.
-+            if has_pos && !folded_view.is_empty() {
-+                let row = rel_row
-+                has_pos = row < folded_view[0u64].to_i64()
-+                if has_pos { rel_row = row - folded_view[0u64].to_i64() }
-+                for shown in 0u64..folded_view.len() {
-+                    if folded_view[shown].to_i64() != row { continue }
-+                    rel_row = shown.to_i64()
-+                    has_pos = true
-+                    break
-+                }
-+            }
-             if has_pos {
-                 km_emit_direct_placement(
-                     term.sink.kitty,
 diff --git a/theme.blood b/theme.blood
-index 85b6e3fc8..7c7c8ba4b 100644
+index 10db67a..3b067fb 100644
 --- a/theme.blood
 +++ b/theme.blood
-@@ -36,13 +36,13 @@ pub enum ThemeKind {
+@@ -28,14 +28,14 @@ pub enum ThemeKind {
  pub fn Theme.dark() -> Theme {
      Theme {
-         fg: Srgb { r: 224u8, g: 228u8, b: 235u8 },
--        bg: Srgb { r: 15u8, g: 17u8, b: 22u8 },
--        cursor: Srgb { r: 230u8, g: 236u8, b: 245u8 },
--        cursor_text: Srgb { r: 15u8, g: 17u8, b: 22u8 },
-+        bg: Srgb { r: 22u8, g: 24u8, b: 31u8 },
-+        cursor: Srgb { r: 0u8, g: 184u8, b: 245u8 },
-+        cursor_text: Srgb { r: 22u8, g: 24u8, b: 31u8 },
-         selection_bg: Srgb { r: 52u8, g: 78u8, b: 120u8 },
-         selection_alpha: 0.42,
--        match_bg: Srgb { r: 88u8, g: 72u8, b: 24u8 },
--        active_match_bg: Srgb { r: 154u8, g: 122u8, b: 36u8 },
-+        match_bg: Srgb { r: 127u8, g: 91u8, b: 37u8 },
-+        active_match_bg: Srgb { r: 255u8, g: 207u8, b: 14u8 },
-         link_color: Srgb { r: 99u8, g: 169u8, b: 255u8 },
+         fg: vt.Rgb { r: 224u8, g: 228u8, b: 235u8 },
+-        bg: vt.Rgb { r: 15u8, g: 17u8, b: 22u8 },
+-        cursor: vt.Rgb { r: 240u8, g: 82u8, b: 95u8 },
+-        cursor_text: vt.Rgb { r: 15u8, g: 17u8, b: 22u8 },
+-        selection_bg: vt.Rgb { r: 74u8, g: 78u8, b: 90u8 },
+-        selection_alpha: 0.55,
+-        match_bg: vt.Rgb { r: 122u8, g: 92u8, b: 28u8 },
+-        active_match_bg: vt.Rgb { r: 245u8, g: 196u8, b: 81u8 },
+-        link_color: vt.Rgb { r: 132u8, g: 176u8, b: 240u8 },
++        bg: vt.Rgb { r: 22u8, g: 24u8, b: 31u8 },
++        cursor: vt.Rgb { r: 0u8, g: 184u8, b: 245u8 },
++        cursor_text: vt.Rgb { r: 22u8, g: 24u8, b: 31u8 },
++        selection_bg: vt.Rgb { r: 52u8, g: 78u8, b: 120u8 },
++        selection_alpha: 0.42,
++        match_bg: vt.Rgb { r: 127u8, g: 91u8, b: 37u8 },
++        active_match_bg: vt.Rgb { r: 255u8, g: 207u8, b: 14u8 },
++        link_color: vt.Rgb { r: 99u8, g: 169u8, b: 255u8 },
          ansi: [
-             Srgb { r: 24u8, g: 26u8, b: 33u8 },
-@@ -166,5 +166,5 @@
- priv fn th_luminance(c: Srgb) -> f32 {
--    0.2126 * ui.srgb_u8_to_linear(c.r)
--        + 0.7152 * ui.srgb_u8_to_linear(c.g)
--        + 0.0722 * ui.srgb_u8_to_linear(c.b)
-+    0.2126 * color.from_srgb_u8(c.r)
-+        + 0.7152 * color.from_srgb_u8(c.g)
-+        + 0.0722 * color.from_srgb_u8(c.b)
- }
-diff --git a/transport.blood b/transport.blood
---- a/transport.blood
-+++ b/transport.blood
-@@ -385,5 +385,5 @@
-         .None => move req0,
-     }
--    provide { http.ClientFetch(cfg) } {
-+    provide { tls.Unaudited, http.ClientFetch(cfg) } {
-         let opened: http.OpenedResponse = http.Client.open(req)?
-         let status: u16 = opened.status
-@@ -855,7 +855,7 @@
-             let headers: Vec<(str, str)> = [("Authorization", auth.clone())]
-             defer tr_zeroize_headers(mut headers)
--            http.WsConn.connect(url, headers.view_of(), .None, dial_config)?
--        }
--        .None => http.WsConn.connect(url, [], .None, dial_config)?,
-+            provide { tls.Unaudited } { http.WsConn.connect(url, headers.view_of(), .None, dial_config)? }
-+        }
-+        .None => provide { tls.Unaudited } { http.WsConn.connect(url, [], .None, dial_config)? },
-     }
-     WsSession { conn: move conn, closed: false, last_cursor: .None, framing: framing }
-@@ -880,5 +880,6 @@
-     let deadline: u64 = http.read_deadline(std.sys.Clock.now(), wait_ms)
-     try {
--        match session.conn.next_event(deadline)? {
-+        let event = provide { tls.Unaudited } { session.conn.next_event(deadline)? }
-+        match move event {
-             .Some(ev) => {
-                 let decoded: WsIncoming = decode_ws_event_framed(session.framing, move ev)
-@@ -931,6 +932,6 @@
-     try {
-         match as_text {
--            .Some(text) => session.conn.send_text(text, deadline)?,
--            .None => session.conn.send_binary(data, deadline)?,
-+            .Some(text) => provide { tls.Unaudited } { session.conn.send_text(text, deadline)? },
-+            .None => provide { tls.Unaudited } { session.conn.send_binary(data, deadline)? },
-         }
-     } catch {
-@@ -959,11 +960,11 @@
- /// Sends a normal WebSocket close frame and releases the connection.
- pub fn WsSession.close(move session: WsSession) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
--    session.conn.close(http.WsClose.normal(), tr_CLOSE_TIMEOUT_MS)
-+    provide { tls.Unaudited } { session.conn.close(http.WsClose.normal(), tr_CLOSE_TIMEOUT_MS) }
- }
-
- /// Immediately drops the underlying socket without a close handshake.
- pub fn WsSession.abort(move session: WsSession) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
--    session.conn.abort()
-+    provide { tls.Unaudited } { session.conn.abort() }
- }
-
- /// Returns the platform-appropriate keyboard shortcut footer for `--demo` mode, matching
+             vt.Rgb { r: 44u8, g: 45u8, b: 52u8 },
+             vt.Rgb { r: 244u8, g: 110u8, b: 115u8 },

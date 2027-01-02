@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-REVISION = "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+REVISION = "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
 PREAMBLE = r'''
 #import <AppKit/AppKit.h>
 #include <assert.h>

@@ -237,7 +237,7 @@ priv fn bt_expire_tap(mut extra: BtExtra, now_ns: u64, chord: BtChord, km: BtKey
 
 /// Takes a key that belongs to a sequence or to a recording. A `true` means that
 /// no one else is to see it, nor the text that follows it.
-priv fn bt_take_key(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_take_key(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT { return app.extra.swallow }
     let chord: BtChord = BtChord { key: 0i32, ctrl: false, alt: false, shift: false, super_key: false }
     if ev.kind == ui.engine.EV_MODS {
@@ -310,7 +310,7 @@ priv fn bt_take_key(mut app: BtApp, win_id: u64, ev: ui.engine.HostEvent, mux: v
 }
 
 /// Writes one setting to the file and takes it up.
-priv fn bt_set(mut app: BtApp, win_id: u64, key: str, value: str, as_string: bool, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_set(mut app: BtApp, win_id: u64, key: str, value: str, as_string: bool, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if app.cfg_store.path.is_empty() { return .Err("there is no settings file") }
     if std.path.parent_view(app.cfg_store.path) is .Some(dir) { let _ = try std.sys.Fs.make_dir_all(dir.clone()) }
     // Without a file, the first save writes the settings in use and takes no edit.
@@ -322,7 +322,7 @@ priv fn bt_set(mut app: BtApp, win_id: u64, key: str, value: str, as_string: boo
 }
 
 /// Binds `keys` to `action`; `unbind` frees them.
-priv fn bt_bind(mut app: BtApp, win_id: u64, keys: str, action: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_bind(mut app: BtApp, win_id: u64, keys: str, action: str, mux: view BtMux, now_ns: u64) -> Result<(), str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     for part in bt_sequence_parts(keys) { if km_parse_chord(part, app.platform) is .None { return .Err("$part is not a key") } }
     let texts: Vec<str> = Vec.new<str>()
     if action != "unbind" && km_parse_action(action, mut texts) is .None { return .Err("$action is not an action") }

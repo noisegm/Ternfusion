@@ -15,7 +15,7 @@ priv fn bt_css_base(source: str) -> str {
     ""
 }
 
-priv fn bt_parse_hex_color(raw: str) -> Option<ui.terminal.Srgb> {
+priv fn bt_parse_hex_color(raw: str) -> Option<vt.Rgb> {
     let start: u64 = if raw.starts_with("#") { 1 } else { 0 }
     if raw.len() != start + 6 { return .None }
     let rgb: u32 = 0
@@ -28,7 +28,7 @@ priv fn bt_parse_hex_color(raw: str) -> Option<ui.terminal.Srgb> {
 }
 
 /// `#rrggbb`, `0xrrggbb` or `rrggbb`, quoted or not.
-priv fn bt_theme_color(raw: str) -> Option<ui.terminal.Srgb> {
+priv fn bt_theme_color(raw: str) -> Option<vt.Rgb> {
     let t: str = raw.trim()
     if t.len() >= 2u64 && (t.byte(0u64) == '"' || t.byte(0u64) == '\'') {
         let end: u64 = std.text.find_byte_in(t, 1u64, t.len(), t.byte(0u64))
@@ -41,7 +41,7 @@ priv fn bt_theme_color(raw: str) -> Option<ui.terminal.Srgb> {
 priv const BT_ANSI_NAMES: [str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]
 
 /// The last colour a file gave `want`.
-priv fn bt_said(names: [str], colors: [ui.terminal.Srgb], want: str) -> Option<ui.terminal.Srgb> {
+priv fn bt_said(names: [str], colors: [vt.Rgb], want: str) -> Option<vt.Rgb> {
     let i: u64 = names.len()
     while i > 0u64 {
         i -= 1u64
@@ -85,7 +85,7 @@ priv fn bt_css_inside(value: str, open: str) -> str {
 
 /// A colour as a sheet writes it: `#rrggbb`, `#rgb`, `rgb()`, `rgba()` (its
 /// opacity is dropped), `var()` of one set here, or the dark half of `light-dark()`.
-priv fn bt_css_color(value: str, vars: [(str, str)], depth: u64) -> Option<ui.terminal.Srgb> {
+priv fn bt_css_color(value: str, vars: [(str, str)], depth: u64) -> Option<vt.Rgb> {
     if depth > 4u64 { return .None }
     if value.starts_with("var(") {
         let parts: Vec<str> = std.text.split(bt_css_inside(value, "var("), ",")
@@ -108,7 +108,7 @@ priv fn bt_css_color(value: str, vars: [(str, str)], depth: u64) -> Option<ui.te
         let r: u64 = bt_number(parts[0u64]) ?? return .None
         let g: u64 = bt_number(parts[1u64]) ?? return .None
         let b: u64 = bt_number(parts[2u64]) ?? return .None
-        return .Some(ui.terminal.Srgb { r: std.num.min(r, 255u64).to_u8(), g: std.num.min(g, 255u64).to_u8(), b: std.num.min(b, 255u64).to_u8() })
+        return .Some(vt.Rgb { r: std.num.min(r, 255u64).to_u8(), g: std.num.min(g, 255u64).to_u8(), b: std.num.min(b, 255u64).to_u8() })
     }
     if value.len() == 4u64 && value.starts_with("#") {
         return bt_theme_color("#${value[1u64..2u64]}${value[1u64..2u64]}${value[2u64..3u64]}${value[2u64..3u64]}${value[3u64..4u64]}${value[3u64..4u64]}")
@@ -130,14 +130,14 @@ priv fn bt_css_name(name: str) -> str {
 priv struct BtLook {
     radius: f32 = 7.0f32,
     weight: u64 = 400u64,
-    bg: Option<ui.terminal.Srgb> = .None,
-    color: Option<ui.terminal.Srgb> = .None,
+    bg: Option<vt.Rgb> = .None,
+    color: Option<vt.Rgb> = .None,
     on_radius: f32 = 7.0f32,
     on_weight: u64 = 500u64,
-    on_bg: Option<ui.terminal.Srgb> = .None,
-    on_color: Option<ui.terminal.Srgb> = .None,
+    on_bg: Option<vt.Rgb> = .None,
+    on_color: Option<vt.Rgb> = .None,
     widget_radius: f32 = 5.0f32,
-    widget_color: Option<ui.terminal.Srgb> = .None,
+    widget_color: Option<vt.Rgb> = .None,
     /// What the rules for the parts of the interface say.
     skin: BtSkin = BtSkin {},
 }
@@ -189,7 +189,7 @@ priv fn bt_css_look(full: str) -> BtLook {
                 let key: str = said[0u64..at].trim().clone()
                 let value: str = said[at + 1u64..said.len()].trim().clone()
                 let px: Option<f32> = bt_css_px(value, vars.view_of(), 0u64)
-                let color: Option<ui.terminal.Srgb> = bt_css_color(value, vars.view_of(), 0u64)
+                let color: Option<vt.Rgb> = bt_css_color(value, vars.view_of(), 0u64)
                 let weight: u64 = if value == "bold" { 600u64 } else if value == "normal" { 400u64 } else { bt_number(value) ?? 0u64 }
                 if key == "border-radius" && px is .Some(r) {
                     if widget { out.widget_radius = r } else { out.on_radius = r; if tab { out.radius = r } }
@@ -216,13 +216,13 @@ priv fn bt_look_said(l: BtLook) -> str {
     "tab radius ${l.radius.to_u64()} weight ${l.weight} color ${bt_rgb_said(l.color)} background ${bt_rgb_said(l.bg)}\ntab in use radius ${l.on_radius.to_u64()} weight ${l.on_weight} color ${bt_rgb_said(l.on_color)} background ${bt_rgb_said(l.on_bg)}\nwidget radius ${l.widget_radius.to_u64()} color ${bt_rgb_said(l.widget_color)}\n"
 }
 
-priv fn bt_rgb_said(c: Option<ui.terminal.Srgb>) -> str {
+priv fn bt_rgb_said(c: Option<vt.Rgb>) -> str {
     match c { .Some(s) => "${s.r},${s.g},${s.b}", .None => "-" }
 }
 
 /// The colour a CSS theme gives one of the interface's own: `--accent`, `--ok`,
 /// `--warn` or `--bad`; else `otherwise`.
-priv fn bt_css_chrome(vars: [(str, str)], name: str, otherwise: ui.terminal.Srgb) -> ui.terminal.Srgb {
+priv fn bt_css_chrome(vars: [(str, str)], name: str, otherwise: vt.Rgb) -> vt.Rgb {
     for i in 0u64..vars.len() {
         let (said, value) = vars[vars.len() - 1u64 - i].clone()
         if said == name && bt_css_color(value, vars, 0u64) is .Some(c) { return c }
@@ -234,7 +234,7 @@ priv fn bt_css_chrome(vars: [(str, str)], name: str, otherwise: ui.terminal.Srgb
 /// leaves out comes from the built-in dark or light theme, after its background.
 priv fn bt_parse_theme(source: str) -> Option<ui.terminal.Theme> {
     let names: Vec<str> = Vec.new<str>()
-    let colors: Vec<ui.terminal.Srgb> = Vec.new<ui.terminal.Srgb>()
+    let colors: Vec<vt.Rgb> = Vec.new<vt.Rgb>()
     let section: str = ""
     for raw in std.text.lines(source) {
         let line: str = raw.trim().clone()
@@ -275,8 +275,8 @@ priv fn bt_parse_theme(source: str) -> Option<ui.terminal.Theme> {
     }
     // A CSS theme may change a few colours of another and leave the rest.
     let base: Option<ui.terminal.Theme> = bt_theme_by_name(bt_css_base(source))
-    let bg: ui.terminal.Srgb = bt_said(names.view_of(), colors.view_of(), "background") ?? { if base is .Some(b) { b.bg } else { return .None } }
-    let fg: ui.terminal.Srgb = bt_said(names.view_of(), colors.view_of(), "foreground") ?? { if base is .Some(b) { b.fg } else { return .None } }
+    let bg: vt.Rgb = bt_said(names.view_of(), colors.view_of(), "background") ?? { if base is .Some(b) { b.bg } else { return .None } }
+    let fg: vt.Rgb = bt_said(names.view_of(), colors.view_of(), "foreground") ?? { if base is .Some(b) { b.fg } else { return .None } }
     let out: ui.terminal.Theme = base ?? ui.terminal.Theme.for_kind(if bt_srgb_is_dark(bg) { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light })
     out.bg = bg
     out.fg = fg

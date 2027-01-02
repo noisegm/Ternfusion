@@ -89,7 +89,7 @@ priv fn bt_settings_look_args(name: str, input: str) -> Option<Vec<str>> {
     }
 }
 
-priv fn bt_settings_manual(mut app: BtApp, win_id: u64, query: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_settings_manual(mut app: BtApp, win_id: u64, query: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let args: Vec<str> = [bt_myself(), "ctl", "docs"]
     for word in std.text.split_whitespace(query) { args.push(word.clone()) }
     let _ = bt_run_beside(mut app, win_id, bt_login_line(args.view_of()), true, mux, now_ns)
@@ -138,7 +138,7 @@ priv fn bt_settings_matching_panes(mut m: BtWinModel, running: bool) {
     }
 }
 
-priv fn bt_settings_run_action(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_settings_run_action(mut app: BtApp, win_id: u64, name: str, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if bt_settings_action_change(app.cfg, name) is .Some(change) {
         if bt_set(mut app, win_id, change.0, change.1, change.2, mux, now_ns) is .Err(why) {
             bt_set_toast(mut app, win_id, why.clone(), now_ns)

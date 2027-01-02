@@ -411,7 +411,7 @@ priv fn bt_kept_said(m: BtWinModel) -> str {
 }
 
 /// The accent a card shows: the sheet's own, or its base's.
-priv fn bt_look_accent(sheet: str) -> ui.terminal.Srgb {
+priv fn bt_look_accent(sheet: str) -> vt.Rgb {
     let theme = bt_parse_theme(sheet) ?? ui.terminal.Theme.for_kind(ui.terminal.ThemeKind.Dark)
     bt_themed(ChPalette { bg: theme.bg, fg: theme.fg, is_dark: bt_srgb_is_dark(theme.bg), focused: true }, theme, sheet).accent
 }

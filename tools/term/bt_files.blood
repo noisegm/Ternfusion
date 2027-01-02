@@ -102,7 +102,7 @@ priv fn bt_files_choose(mut f: BtFiles, action: str, count: u64) -> Option<str> 
     .None
 }
 
-priv fn bt_files_toggle(mut app: BtApp, win_id: u64, focus: bool, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_files_toggle(mut app: BtApp, win_id: u64, focus: bool, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
     if app.wins[wi].model.files.root.is_empty() {
         let path = bt_pane_cwd(app, win_id)
@@ -116,7 +116,7 @@ priv fn bt_files_toggle(mut app: BtApp, win_id: u64, focus: bool, mux: view BtMu
     bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
 }
 
-priv fn bt_files_go(mut app: BtApp, win_id: u64, action: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_files_go(mut app: BtApp, win_id: u64, action: str, mux: view BtMux, now_ns: u64) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let wi = bt_find_win_idx(app.wins.view_of(), win_id) ?? return
     let count = bt_files_count(app.wins[wi].model)
     match action {

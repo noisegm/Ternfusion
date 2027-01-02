@@ -6,10 +6,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 source_repo=${BLOOD_SRC:-$HOME/src/blood}
 commit=c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
-# These patches are a fork of the 0.0.23 app, terminal widget and emulator.
-# Keep the fork base independent of the compiler and its library sources.
-fork_commit=f3fc22cb0beab5bef698feaf274a7d472deb61af
-fork_repo=${BLOOD_TERM_FORK_SRC:-$source_repo}
 work=${HSM_TERM_WORK:-$here/build}
 bin=${INSTALL_DIR:-$HOME/.local/bin}
 case $work in /*) ;; *) work="$PWD/$work" ;; esac
@@ -38,15 +34,10 @@ if ! git -C "$source_repo" cat-file -e "$commit:pkg/regex" 2>/dev/null; then
   exit 1
 fi
 
-if ! git -C "$fork_repo" cat-file -e "$fork_commit:apps/bterm" 2>/dev/null; then
-  echo "Blood Terminal patches need $fork_commit. Fetch v0.0.23 in $fork_repo or set BLOOD_TERM_FORK_SRC to a clone with that commit." >&2
-  exit 1
-fi
-
 # The sources are made anew each time; what Blood has compiled before stays.
 mkdir -p "$work"
 for p in term desk keep look web widget vt; do rm -rf "${work:?}/$p"; mkdir "$work/$p"; done
-git -C "$fork_repo" archive "$fork_commit" apps/bterm LICENSE | tar -x -C "$work/term"
+git -C "$source_repo" archive "$commit" apps/bterm LICENSE | tar -x -C "$work/term"
 mv "$work/term/apps/bterm"/* "$work/term/"
 rm -r "$work/term/apps"
 (cd "$work/term" && patch -s -F0 -p1 < "$here/desk.patch")
@@ -59,7 +50,7 @@ rm "$work"/regex/*_tests.blood
 printf 'Package {\n    name: "regex"\n    version: "0.1.0"\n    caps: []\n}\n' >"$work/regex/package.blood"
 # The terminal widget is built from its source too, with our changes (folding),
 # in place of the one that comes with Blood.
-git -C "$fork_repo" archive "$fork_commit" pkg/ui/terminal | tar -x -C "$work"
+git -C "$source_repo" archive "$commit" pkg/ui/terminal | tar -x -C "$work"
 mv "$work"/pkg/ui/terminal/*.blood "$work"/pkg/ui/terminal/*.c "$work/widget/"
 rm -r "$work/pkg"
 rm "$work"/widget/*_tests.blood "$work/widget/package.blood"
@@ -67,7 +58,7 @@ if [ -s "$here/widget.patch" ]; then (cd "$work/widget" && patch -s -F0 -p1 < "$
 cp "$here/widget.package" "$work/widget/package.blood"
 # The terminal emulator too (vt.patch: an erased screen keeps no prompt marks).
 # It stands in for the one that comes with Blood, under the same name.
-git -C "$fork_repo" archive "$fork_commit" pkg/vt | tar -x -C "$work"
+git -C "$source_repo" archive "$commit" pkg/vt | tar -x -C "$work"
 rm "$work"/pkg/vt/*_tests.blood "$work/pkg/vt/package.blood"
 cp -R "$work/pkg/vt/." "$work/vt/"
 rm -r "$work/pkg"
@@ -84,10 +75,6 @@ for member in ("widget", "term"):
     for source in (Path(sys.argv[1]) / member).glob("*.blood"):
         original = source.read_bytes()
         updated = original.replace(b"ui.terminal", b"tview").replace(b"ui.motion.", b"motion.")
-        if source.name == "main_tests.blood":
-            # Blood 0.0.30 moved owned log records to the standard library.
-            updated = updated.replace(b"log.OwnedRecord", b"std.log.Record")
-            updated = updated.replace(b"log.OwnedValue.Str(", b".Str(")
         if updated != original:
             source.write_bytes(updated)
 PY

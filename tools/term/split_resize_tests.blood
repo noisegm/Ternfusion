@@ -3,7 +3,7 @@ namespace bterm
 test "dragging a vertical divider from its edge preserves focus and exact pointer travel" {
     let (ws, first) = ly_workspace_new()
     let right = ly_split(mut ws, .Horizontal) ?? first
-    let area = LyRect { x: 80.0, y: 44.0, w: 1032.0, h: 600.0 }
+    let area = ui.Rect { x: 80.0, y: 44.0, w: 1032.0, h: 600.0 }
     let layout = ly_compute_rects(ws, area, 32.0)
     let .Some(div) = bt_hit_divider(layout.dividers.view_of(), 610.0, 140.0) else { assert false; return }
     let (origin, span) = bt_divider_capture(div, 610.0, 140.0)
@@ -22,7 +22,7 @@ test "dragging a nested horizontal gutter moves only that split and preserves th
     let (ws, first) = ly_workspace_new()
     let right = ly_split(mut ws, .Horizontal) ?? first
     let bottom = ly_split(mut ws, .Vertical) ?? right
-    let area = LyRect { x: 32.0, y: 41.0, w: 908.0, h: 608.0 }
+    let area = ui.Rect { x: 32.0, y: 41.0, w: 908.0, h: 608.0 }
     let layout = ly_compute_rects(ws, area, 8.0)
     let .Some(div) = bt_hit_divider(layout.dividers.view_of(), 700.0, 343.0) else { assert false; return }
     assert div.dir == .Vertical
@@ -39,7 +39,7 @@ test "zero-gap dividers stay grabbable and degenerate geometry never resizes" {
     let (ws, first) = ly_workspace_new()
     let other = ly_split(mut ws, .Horizontal) ?? first
     assert first != other
-    let layout = ly_compute_rects(ws, LyRect { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }, 0.0)
+    let layout = ly_compute_rects(ws, ui.Rect { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }, 0.0)
     assert bt_hit_divider(layout.dividers.view_of(), 397.5, 16.0) is .Some(_)
     assert bt_hit_divider(layout.dividers.view_of(), 396.0, 16.0) is .None
     assert bt_divider_target(0.0, 0.0, 100.0) is .None

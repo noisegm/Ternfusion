@@ -12,9 +12,9 @@ People and coding agents are welcome here. Try the same shortcut, theme or plugi
 
 ## Build
 
-Blood 0.0.30, Git, patch, Python 3 and the [platform build dependencies](tools/term/README.md). The build assembles the terminal patches against Blood 0.0.23 and uses the 0.0.30 compiler and libraries. Get the pinned compiler from [Blood releases](https://github.com/anomalyco/blood/releases). Run commands from the repository root. The first build may fetch locked dependencies.
+Blood 0.0.30, Git, patch, Python 3 and the [platform build dependencies](tools/term/README.md). The build applies the terminal patches to the Blood 0.0.30 source and compiles it with the same version. Get the pinned compiler from [Blood releases](https://github.com/anomalyco/blood/releases). Run commands from the repository root. The first build may fetch locked dependencies.
 
-Use an existing Blood source clone with both tags, or prepare one as follows.
+Use an existing Blood source clone with that tag, or prepare one as follows.
 
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/anomalyco/blood.git .deps/blood

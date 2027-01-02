@@ -59,7 +59,7 @@ priv fn bt_put_off(mut m: BtWinModel) -> bool {
 priv const BT_PEEK_H: f32 = 26.0
 
 /// The strip above the pane advances the stack. The dim area puts off all of it.
-priv fn bt_front_click(mut m: BtWinModel, bounds: LyRect, x: f32, y: f32) -> bool {
+priv fn bt_front_click(mut m: BtWinModel, bounds: ui.Rect, x: f32, y: f32) -> bool {
     if m.ws.front is .None { return false }
     let at = bt_front_rect(bounds)
     if m.waiting.len() > 1u64 && at.y - bounds.y >= BT_PEEK_H && y >= at.y - BT_PEEK_H && y < at.y && x >= at.x && x < at.x + at.w {
@@ -94,13 +94,13 @@ priv fn bt_front_step(mut m: BtWinModel, now_ns: u64) -> bool {
 }
 
 /// Where the pane in the middle is, within the panes' space.
-priv fn bt_front_rect(bounds: LyRect) -> LyRect {
-    LyRect { x: bounds.x + bounds.w * 0.08, y: bounds.y + bounds.h * 0.1, w: bounds.w * 0.84, h: bounds.h * 0.8 }
+priv fn bt_front_rect(bounds: ui.Rect) -> ui.Rect {
+    ui.Rect { x: bounds.x + bounds.w * 0.08, y: bounds.y + bounds.h * 0.1, w: bounds.w * 0.84, h: bounds.h * 0.8 }
 }
 
 /// The pane in the middle, over the tab it interrupts.
 priv fn bt_draw_front(m: BtWinModel, pal: ChPalette, avail_w: f32, avail_h: f32, pane: PaneId, mut v: ui.View<BtMsg>) {
-    let at: LyRect = bt_front_rect(LyRect { x: 0.0, y: 0.0, w: avail_w, h: avail_h })
+    let at: ui.Rect = bt_front_rect(ui.Rect { x: 0.0, y: 0.0, w: avail_w, h: avail_h })
     let stacked = m.waiting.len() > 1u64 && at.y >= BT_PEEK_H
     let pad_top = if stacked { at.y - BT_PEEK_H } else { at.y }
     let dim_st: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(ch_bg(pal, 1.0), 0.6)), pad: ui.Insets { left: at.x, top: pad_top, right: at.x, bottom: at.y }, overlay: true })

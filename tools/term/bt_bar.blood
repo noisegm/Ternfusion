@@ -79,13 +79,13 @@ priv fn bt_head_h(m: BtWinModel, h: f32) -> f32 {
 }
 
 /// The cell less its header: where the program's points are counted from.
-priv fn bt_body(m: BtWinModel, at: LyPaneRect) -> LyRect {
+priv fn bt_body(m: BtWinModel, at: LyPaneRect) -> ui.Rect {
     let head: f32 = bt_head_h(m, at.rect.h)
-    LyRect { x: at.rect.x, y: at.rect.y + head, w: at.rect.w, h: at.rect.h - head }
+    ui.Rect { x: at.rect.x, y: at.rect.y + head, w: at.rect.w, h: at.rect.h - head }
 }
 
 /// Whether a press at this point of the window is on Send in this pane's rect.
-priv fn bt_on_send(rect: LyRect, x: f32, y: f32) -> bool {
+priv fn bt_on_send(rect: ui.Rect, x: f32, y: f32) -> bool {
     x >= rect.x + rect.w - BT_SEND_W_PT - BT_BAR_PAD_PT * 2.0 && x < rect.x + rect.w && y >= rect.y + rect.h - BT_BAR_H_PT
 }
 
@@ -427,12 +427,18 @@ priv fn bt_effort_move(mut app: BtApp, wi: u64, x: f32, mux: view BtMux) -> bool
     true
 }
 
+/// The pane is not to get the moves and the release of this press.
+priv fn bt_release_pane(mut win: BtWin) {
+    win.pane_buttons_down = 0u8
+    win.pane_capture_id = .None
+}
+
 /// A press on the bar is not the program's: Send types Enter into the pane.
 priv fn bt_bar_press(mut app: BtApp, win_id: u64, at: LyPaneRect, x: f32, y: f32, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.Log, look.Disk } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     let .Some(pi) = bt_find_pane_idx(app.wins[wi].model.panes.view_of(), at.pane) else { return false }
     if bt_omp_surface(app.wins[wi].model, pi, at.rect.w, at.rect.h) is .Some(surface) {
-        app.wins[wi].pane_drag_active = false
+        bt_release_pane(mut app.wins[wi])
         let dx = x - at.rect.x
         let dy = y - at.rect.y
         if !app.wins[wi].model.panes[pi].omp_review.pages.is_empty() {
@@ -766,7 +772,7 @@ priv fn bt_draw_widgets(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
 }
 
 /// A press below the panes, on a plugin's button.
-priv fn bt_widget_press(mut app: BtApp, win_id: u64, bounds: LyRect, x: f32, y: f32, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_widget_press(mut app: BtApp, win_id: u64, bounds: ui.Rect, x: f32, y: f32, mux: view BtMux, now_ns: u64) -> bool needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return false }
     if !app.wins[wi].model.cfg.widget_bar || y < bounds.y + bounds.h + bt_gap(app.wins[wi].model.cfg) { return false }
     for (text, command, middle) in bt_widget_items(app.wins[wi].model) {

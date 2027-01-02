@@ -6,19 +6,19 @@ namespace bterm
 priv fn bt_blend_one(a: u8, b: u8, part: f32) -> u8 { (a.to_f32() + (b.to_f32() - a.to_f32()) * part + 0.5).to_u8() }
 
 /// Between two colours, `part` of the way to the second.
-priv fn bt_blend(from: ui.terminal.Srgb, to: ui.terminal.Srgb, part: f32) -> ui.terminal.Srgb {
-    ui.terminal.Srgb { r: bt_blend_one(from.r, to.r, part), g: bt_blend_one(from.g, to.g, part), b: bt_blend_one(from.b, to.b, part) }
+priv fn bt_blend(from: vt.Rgb, to: vt.Rgb, part: f32) -> vt.Rgb {
+    vt.Rgb { r: bt_blend_one(from.r, to.r, part), g: bt_blend_one(from.g, to.g, part), b: bt_blend_one(from.b, to.b, part) }
 }
 
 /// The roles of a theme that says none of them.
-priv fn bt_plain_roles(bg: ui.terminal.Srgb, fg: ui.terminal.Srgb, ansi: [ui.terminal.Srgb; 16]) -> [ui.terminal.Srgb; 83] {
+priv fn bt_plain_roles(bg: vt.Rgb, fg: vt.Rgb, ansi: [vt.Rgb; 16]) -> [vt.Rgb; 83] {
     let quiet = bt_blend(bg, fg, 0.76)
     let dim = bt_blend(bg, fg, 0.64)
     let edge = bt_blend(bg, fg, 0.40)
     let ink = bt_hex(0u32)
-    let out: [ui.terminal.Srgb; 83] = [quiet; 83]
+    let out: [vt.Rgb; 83] = [quiet; 83]
     for i in 0u64..16u64 { out[bt_role_at(.Ansi0) + i] = ansi[i] }
-    let said: [(BtRole, ui.terminal.Srgb); 47] = [
+    let said: [(BtRole, vt.Rgb); 47] = [
         (.TvBg, bg), (.TvFg, fg), (.TvCur, fg), (.TvCurInk, bg), (.TvSelA, ansi[4]), (.TvSelB, ansi[4]),
         (.T1, fg), (.T2, bt_blend(bg, fg, 0.80)), (.T4, dim), (.Dim, dim),
         (.Bg1, bt_blend(bg, ink, 0.05)), (.Bg4, bt_blend(bg, fg, 0.05)), (.Bg5, bt_blend(bg, fg, 0.09)), (.Bg6, bt_blend(bg, fg, 0.11)),
@@ -48,9 +48,9 @@ priv fn bt_look_named(name: str) -> Option<u64> {
     .None
 }
 
-priv fn bt_look_colors(at: u64) -> [ui.terminal.Srgb; 83] {
+priv fn bt_look_colors(at: u64) -> [vt.Rgb; 83] {
     let hex = BT_LOOKS[at].2
-    let out: [ui.terminal.Srgb; 83] = [bt_hex(0u32); 83]
+    let out: [vt.Rgb; 83] = [bt_hex(0u32); 83]
     for i in 0u64..83u64 { out[i] = bt_parse_hex_color(hex[i * 6u64..i * 6u64 + 6u64]) ?? out[i] }
     out
 }
@@ -114,7 +114,7 @@ priv fn bt_themed(given: ChPalette, theme: ui.terminal.Theme, sheets: str) -> Ch
     pal
 }
 
-priv fn bt_role_rgb(pal: ChPalette, role: BtRole) -> ui.terminal.Srgb {
+priv fn bt_role_rgb(pal: ChPalette, role: BtRole) -> vt.Rgb {
     if pal.roles is .Some(all) { return all[bt_role_at(role)] }
     let kind = if pal.is_dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light }
     bt_plain_roles(pal.bg, pal.fg, ui.terminal.Theme.for_kind(kind).ansi)[bt_role_at(role)]

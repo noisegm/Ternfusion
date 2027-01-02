@@ -67,7 +67,7 @@ test "waiting overlays cycle by arrival and return to the tab underneath" {
     assert bt_cycle_waiting(mut m, false) == .Some(second)
     assert bt_cycle_waiting(mut m, false) == .Some(first)
     assert bt_cycle_waiting(mut m, true) == .Some(second)
-    let bounds = LyRect { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }
+    let bounds = ui.Rect { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }
     assert bt_front_click(mut m, bounds, 100.0, 52.0)
     assert m.ws.front == .Some(first)
     assert bt_front_click(mut m, bounds, 30.0, 100.0)

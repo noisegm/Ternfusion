@@ -5049,12 +5049,11 @@ test("each command in view is a block with its end and its time", { skip }, asyn
 
 test("the patches of the toolkit's parts take its files as they are, and no others", (t) => {
   const source =
-    process.env.BLOOD_TERM_FORK_SRC ??
     process.env.BLOOD_SRC ??
     path.join(process.env.HOME, "hsm-stack/blood-src");
   if (!existsSync(source)) return t.skip("Blood's source is not there");
   const here = import.meta.dirname;
-  const commit = /^fork_commit=(\w+)/m.exec(readFileSync(path.join(here, "build.sh"), "utf8"))[1];
+  const commit = /^commit=(\w+)/m.exec(readFileSync(path.join(here, "build.sh"), "utf8"))[1];
   for (const [own, dir] of [
     ["desk.patch", "apps/bterm"],
     ["widget.patch", "pkg/ui/terminal"],
@@ -5086,7 +5085,8 @@ test("the patches of the toolkit's parts take its files as they are, and no othe
     const [name] = files;
     const context = /^ (.*\w.*)$/m.exec(String(patch))[1];
     const file = path.join(work, name);
-    writeFileSync(file, readFileSync(file, "utf8").replace(context, `${context} // changed`));
+    // The same text can also stand earlier in the file, so every copy changes.
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll(context, () => `${context} // changed`));
     assert.ok(!applies(), `${own} with a line changed`);
   }
 });

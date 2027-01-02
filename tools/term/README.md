@@ -159,12 +159,10 @@ plus a Vulkan driver at runtime. Mesa's software driver works without a GPU.
 Panel commands start in an interactive login environment for Bash, zsh and
 fish, so agents and their Git subprocesses inherit the shell's PATH.
 
-The build uses Blood 0.0.30 for the compiler, regular expressions and Linux
-renderer. The terminal app, widget and VT patches target the Blood 0.0.23
-source. The build script pins both commits. Keep both in the clone of
-github.com/anomalyco/blood at `~/src/blood` (or `BLOOD_SRC`).
-For separate shallow clones, set `BLOOD_SRC` to the 0.0.30 clone and
-`BLOOD_TERM_FORK_SRC` to the 0.0.23 clone.
+The compiler, the libraries and the source that the terminal app, widget and
+VT patches apply to are all Blood 0.0.30. The build script pins the commit.
+Keep it in the clone of github.com/anomalyco/blood at `~/src/blood` (or
+`BLOOD_SRC`).
 `HSM_TERM_WORK` puts the build elsewhere, such as on another disk.
 
 ## Release a macOS build

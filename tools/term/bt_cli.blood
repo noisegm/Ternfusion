@@ -126,7 +126,7 @@ priv fn bt_block_named(app: BtApp, win_id: u64, text: str) -> Option<(u64, PaneI
 priv struct BtDoneSaid { ok: bool = true, pane: str = "", text: str = "" }
 
 /// Everything `bterm ctl` asks, with what Tern lets every command take.
-priv fn bt_ctl_run(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_run(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let (words, program) = bt_split_words(asked.words.view_of())
     if words.is_empty() { return bt_refuse(BT_CTL_HELP) }
     let verb: str = words[0u64].clone()
@@ -185,7 +185,7 @@ priv fn bt_ctl_run(mut app: BtApp, asked: BtAsk, mux: view BtMux, now_ns: u64) -
 
 /// `new session NAME`, `new tab [SESSION]` and `split right|down [BLOCK]`, each
 /// with [--cwd DIR] [--keep-open] [--end-on-success] [-- COMMAND...].
-priv fn bt_ctl_launch(mut app: BtApp, win_id: u64, verb: str, once: bool, mut words: Vec<str>, program: [str], from: str, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_launch(mut app: BtApp, win_id: u64, verb: str, once: bool, mut words: Vec<str>, program: [str], from: str, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let folder: Option<str> = match bt_flag_value(mut words, "--cwd") { .Some(d) => .Some(if d.starts_with("/") { d.clone() } else { std.path.join(from, d) }), .None => .None }
     if folder is .Some(d) && (try std.sys.Fs.list(d)) is .Err(_) { return bt_refuse("there is no folder $d") }
     let stays: bool = bt_flag(mut words, "--keep-open")
@@ -254,7 +254,7 @@ priv fn bt_button(name: str) -> Option<vt.MouseButton> {
 }
 
 /// The verbs that act on one block, or on a session.
-priv fn bt_ctl_block(mut app: BtApp, win_id: u64, verb: str, mut words: Vec<str>, program: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_block(mut app: BtApp, win_id: u64, verb: str, mut words: Vec<str>, program: [str], mux: view BtMux, now_ns: u64) -> Result<str, str> needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     if verb == "kill" {
         if words.len() != 2u64 || words[0u64] != "session" { return bt_refuse("kill session SESSION") }
         return match bt_close_session(mut app, win_id, words[1u64], mux, now_ns) { .Ok(_) => bt_done(""), .Err(why) => bt_refuse(why.clone()) }
@@ -465,7 +465,7 @@ priv fn bt_ctl_until(asked: BtAsk) -> u8 needs { std.sys.Process, std.sys.Env, s
 /// each file, and its number. A file already open is shown instead, unless a new
 /// block is asked for by name. `--preview` keeps one block for looking and
 /// leaves the keyboard where it was.
-priv fn bt_ctl_open(mut app: BtApp, win_id: u64, mut words: Vec<str>, from: str, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_open(mut app: BtApp, win_id: u64, mut words: Vec<str>, from: str, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let how: str = "open [--split right|down|--tab|--preview] [--wait] PATH[:LINE[:COL]]..."
     let side: str = bt_flag_value(mut words, "--split") ?? if bt_flag(mut words, "--down") { "down" } else { "" }
     if !side.is_empty() && side != "right" && side != "down" { return bt_refuse(how) }
@@ -530,7 +530,7 @@ priv struct BtOpened { file: str, pane: str, kept: str }
 
 /// `move BLOCK below|above|left-of|right-of BLOCK`, `tab N`, `new-tab` or
 /// `window KEY [--whole-tab]`, each by the move we already have.
-priv fn bt_ctl_move(mut app: BtApp, win_id: u64, mut words: Vec<str>, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+priv fn bt_ctl_move(mut app: BtApp, win_id: u64, mut words: Vec<str>, mux: view BtMux, now_ns: u64) -> Result<str, str> needs { web.Web, ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
     let how: str = "move BLOCK below|above|left-of|right-of BLOCK | tab N | new-tab | window KEY [--whole-tab]"
     let whole: bool = bt_flag(mut words, "--whole-tab")
     if words.len() < 2u64 { return bt_refuse(how) }

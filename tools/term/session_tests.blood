@@ -1,7 +1,7 @@
 /// Writing a layout down and bringing it back, and the moves of panes and tabs.
 namespace bterm
 
-priv fn st_bounds() -> LyRect { LyRect { x: 8.0, y: 38.0, w: 1000.0, h: 600.0 } }
+priv fn st_bounds() -> ui.Rect { ui.Rect { x: 8.0, y: 38.0, w: 1000.0, h: 600.0 } }
 
 /// Three panes: one on the left, two over each other on the right.
 priv fn st_three() -> (LyWorkspace, PaneId, PaneId, PaneId) {
@@ -11,9 +11,9 @@ priv fn st_three() -> (LyWorkspace, PaneId, PaneId, PaneId) {
     (ws, a, b, c)
 }
 
-priv fn st_rect(ws: LyWorkspace, pane: PaneId) -> LyRect {
+priv fn st_rect(ws: LyWorkspace, pane: PaneId) -> ui.Rect {
     for r in ly_compute_rects(ws, st_bounds(), 8.0f32).panes { if r.pane == pane { return r.rect } }
-    LyRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
 }
 
 test "a tab comes back with its splits, sizes, name and the pane that had the keyboard" {
