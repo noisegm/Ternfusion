@@ -102,3 +102,17 @@ contexts:
     let stack: Vec<SyntaxFrame> = []
     assert highlight(g, 0, "xab ab", mut stack) == [Ink { lo: 0, hi: 1, scope: "string" }, Ink { lo: 1, hi: 3, scope: "keyword" }]
 }
+
+test "only a flag group that takes u away ties a pattern to where the search began" {
+    for p in ["(?-u)a", "(?-u:\\w+)", "x(?i-u)y", "(?:a)(?m-iu:b)", "(?{{flags}}:a)"] { assert depends_on_start(p) }
+    for p in ["[a-uA-U]", "meta.class-usage", "(?:x-u)", "(?u-i)a", "(?i)a-u:", "(?<-u>)"] { assert !depends_on_start(p) }
+    let g = syntax_from(r##"
+name: T
+scope: source.objective-unit
+contexts:
+  main:
+    - match: '[a-uA-U]+'
+      scope: support.type.user-unit
+"##)
+    assert !g.invalid && !g.restless
+}

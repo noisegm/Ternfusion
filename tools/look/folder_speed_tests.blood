@@ -97,3 +97,115 @@ test "opened folders carry the marks that Git gives when asked about each" {
         assert tree_rows(dir, here, "", ask_git(dir))? == asked_apart(dir, here, "")?
     } }
 }
+
+test "a file marked read stays so until it changes, and the settings are Git's own" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        for name in ["a", "b", "c d", "e"] { put(dir, name, "$name\n")? }
+        let setup: Vec<Vec<str>> = [["git", "init", "-q", "-b", "trunk"], ["git", "add", "-A"], ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]]
+        for words in setup { run_in(dir, words.view_of())? }
+        for name in ["a", "b", "c d"] { put(dir, name, "new\n")? }
+        std.sys.Fs.remove(std.path.join(dir, "e"))?
+        for name in ["a", "c d", "e"] { toggle_read(dir, name)? }
+        let said: fn(Vec<Row>) -> str = { rows => {
+            let out = ""
+            for r in rows { out.push("${r.text}|") }
+            out
+        } }
+        assert said(reviewing(dir, "HEAD")?) == "✓ M  a|  M  b|✓ M  c d|✓ D  e|"
+        put(dir, "a", "newer\n")?
+        put(dir, "e", "back\n")?
+        assert said(reviewing(dir, "HEAD")?) == "  M  a|  M  b|✓ M  c d|  M  e|"
+        // One that cannot be read does not spoil what is said of the others.
+        run_in(dir, ["chmod", "000", "b"])?
+        let alone: Vec<str> = []
+        for name in ["a", "b", "c d", "none"] { alone.append_move(as_read(dir, [name.clone()])) }
+        assert as_read(dir, ["a", "b", "c d", "none"]) == alone && !alone[2].starts_with("gone") && alone[3] == "gone none"
+
+        run_in(dir, ["git", "config", "user.signingkey", "first"])?
+        run_in(dir, ["git", "config", "--add", "user.signingkey", "the key"])?
+        run_in(dir, ["git", "config", "core.sshCommand", "ssh -i k"])?
+        let each: Vec<str> = []
+        for key in SETTINGS {
+            let got = try said_by(dir, "git", ["config", "--get", key.clone()], 0)
+            let value: str = match got { .Ok(v) => std.text.trim_end(v).clone(), .Err(_) => "" }
+            each.push("$key = $value")
+        }
+        let shown: Vec<str> = []
+        for r in git_settings(dir) { shown.push(r.text.clone()) }
+        assert shown == each && shown.contains("user.signingkey = the key")
+    }
+}
+
+test "a file with a quote or a line end in its name is marked read until it changes" {
+    provide { std.sys.Host } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        for name in ["a", "n\nl", "q\"u"] { put(dir, name, "first\n")? }
+        let setup: Vec<Vec<str>> = [["git", "init", "-q"], ["git", "add", "-A"], ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "first"]]
+        for words in setup { run_in(dir, words.view_of())? }
+        for name in ["a", "n\nl", "q\"u"] { put(dir, name, "new\n")? }
+        for name in ["n\nl", "q\"u"] { toggle_read(dir, name)? }
+        for (now, mark) in [("new\n", "✓"), ("newer\n", " ")] {
+            for name in ["n\nl", "q\"u"] { put(dir, name, now)? }
+            let said = ""
+            let rows = reviewing(dir, "HEAD")?
+            for r in rows { said.push("${r.text}|") }
+            assert said == "  M  a|$mark M  n·l|$mark M  q\"u|"
+            assert rows[2].place is .Range { path, .. } && path == "q\"u"
+        }
+        // Such a name is shown in a question without its controls.
+        let s = State { pages: [Page { place: .Changes, title: "" }], asking: .Say, label: "on a\u{1b}[5mb", height: 5, width: 40 }
+        assert draw(s).contains("on a·[5mb: ")
+    }
+}
+
+test "letters narrow the rows at hand, and reading again renews them" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.sys.Fs.resolve(t.path())?
+        for name in ["apple", "banana"] { put(dir, name, name)? }
+        let here = Here {}
+        let s = State { pages: [page_of(.Folder(dir.clone()), here)?], height: 12 }
+        here.only = "ap"
+        here.only_in = dir.clone()
+        narrow_shown(mut s, here, dir)
+        assert s.pages[0].rows.len() == 1 && s.pages[0].title.ends_with("only “ap”")
+        put(dir, "apricot", "x")?
+        here.only = "a"
+        narrow_shown(mut s, here, dir)
+        assert s.pages[0].rows.len() == 2
+        again(mut s, here)
+        assert s.pages[0].rows.len() == 3
+        here.only = "apr"
+        narrow_shown(mut s, here, dir)
+        assert s.pages[0].rows.len() == 1
+    } }
+}
+
+test "a notebook is read again only when its file or the line numbers change" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let t = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.path().clone()
+        let path = std.path.join(dir, "n.ipynb")
+        let link = std.path.join(dir, "link.ipynb")
+        put(dir, "n.ipynb", "{\"cells\": []}")?
+        std.sys.Fs.symlink(path, link)?
+        for named in [path.clone(), link.clone()] {
+            put(dir, "n.ipynb", "{\"cells\": []}")?
+            let p = page_of(.Notebook(named.clone()), Here {})?
+            assert still_as_read(p)
+            put(dir, "n.ipynb", "{\"cells\": [], \"metadata\": {}}")?
+            assert !still_as_read(p)
+        }
+        let p = page_of(.Notebook(path.clone()), Here {})?
+        std.sys.Fs.remove(path)?
+        assert !still_as_read(p)
+        assert !still_as_read(Page { place: .Changes, title: "" })
+    } }
+}

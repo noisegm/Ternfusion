@@ -91,7 +91,10 @@ priv fn built(place: Place, here: Here) -> Page needs { Disk, std.os.Libc } fail
             let at: u64 = if kind == "parked" && rows.len() > 1u64 { 1u64 } else { 0u64 }
             Page { place: place.clone(), title: if kind == "waiting" { "Waiting for you" } else if kind == "parked" { "Parked panes" } else if kind == "agents" { "Agent jobs" } else if kind == "inspector" { inspector_title(here.agents) } else if kind.starts_with("models ") { "Model of the chat" } else { "All panes" }, rows: move rows, at }
         },
-        .Folder(dir) => Page { place: place.clone(), title: "$dir${if here.pinned { "  · pinned" } else { "" }}${if !here.only.is_empty() && here.only_in == dir { "  · only “${here.only}”" } else { "" }}${sorted_as(here.sort, here.back)}", rows: narrowed(tree_rows(dir, here, "", ask_git(dir))?, here, dir) },
+        .Folder(dir) => {
+            let all = tree_rows(dir, here, "", ask_git(dir))?
+            Page { place: place.clone(), title: folder_title(dir, here), rows: narrowed(all.clone(), here, dir), all: move all }
+        },
         .File(path) => if path.ends_with(".jsonl") || path.ends_with(".ndjson") {
             Page { place: .Records(path.clone()), title: path.clone(), rows: records(path)? }
         } else { Page { place: place.clone(), title: path.clone(), rows: file(path)?, text: true } },
@@ -124,7 +127,11 @@ priv fn built(place: Place, here: Here) -> Page needs { Disk, std.os.Libc } fail
         .Branch(_) => fail Failed { why: "nothing to open there" },
         .Log => Page { place: .Log, title: "${standing(here.root)} · log", rows: log(here.root)? },
         .Commit(id) => Page { place: place.clone(), title: id.clone(), rows: commit(here.root, id)?, text: true },
-        .Notebook(path) => Page { place: place.clone(), title: path.clone(), rows: notebook(path)? },
+        .Notebook(path) => {
+            // Taken first, so that a write during the reading is seen.
+            let made_from = notebook_from(path)
+            Page { place: place.clone(), title: path.clone(), rows: notebook(path)?, made_from: .Some(made_from) }
+        },
         .Cell(_) => fail Failed { why: "space runs it, e edits it" },
         .Remote { host, path } => Page { place: place.clone(), title: "$host:$path · p puts a file here", rows: remote_folder(host, path)? },
         .RemoteFile { .. } => fail Failed { why: "g fetches it" },
@@ -139,6 +146,10 @@ priv fn built(place: Place, here: Here) -> Page needs { Disk, std.os.Libc } fail
         .Plan(_) | .Fact { .. } => fail Failed { why: "r, p and x act on it" },
         .Nowhere | .ReviewFiles | .ReviewJump(_) => fail Failed { why: "nothing to open there" },
     }
+}
+
+priv fn folder_title(dir: str, here: Here) -> str {
+    "$dir${if here.pinned { "  · pinned" } else { "" }}${if !here.only.is_empty() && here.only_in == dir { "  · only “${here.only}”" } else { "" }}${sorted_as(here.sort, here.back)}"
 }
 
 priv fn sorted_as(sort: u64, back: bool) -> str {
@@ -181,13 +192,22 @@ priv fn again(mut s: State, here: Here) needs { Disk, std.os.Libc } {
     if place is .Changes || place is .Folder(_) || place is .Branches || place is .Processes || place is .Board(_) || place is .Review(_) || place is .Notes || place is .Cards(_) || place is .Notebook(_) || place is .Settings || place is .Prefs || place is .Assistant || (place is .Diff { .. } && !s.pages[s.pages.len() - 1].text) {
         let got = try page_of(place, here)
         if got is .Ok(p) {
-            s.pages[s.pages.len() - 1].title = p.title.clone()
-            // Marks stay while the lines do.
-            let same = p.rows.len() == s.pages[s.pages.len() - 1].rows.len()
-            if same { for i in 0..p.rows.len() { p.rows[i].marked = p.rows[i].text == s.pages[s.pages.len() - 1].rows[i].text && s.pages[s.pages.len() - 1].rows[i].marked } }
-            if p.rows != s.pages[s.pages.len() - 1].rows { s.refill(p.rows.clone()) }
+            let last = s.pages.len() - 1
+            s.pages[last].all = p.all.clone()
+            s.pages[last].made_from = p.made_from.clone()
+            shown_anew(mut s, p.title.clone(), p.rows.clone())
         }
     }
+}
+
+priv fn shown_anew(mut s: State, title: str, move rows: Vec<Row>) {
+    let last = s.pages.len() - 1
+    s.pages[last].title = title.clone()
+    // Marks stay while the lines do.
+    if rows.len() == s.pages[last].rows.len() {
+        for i in 0..rows.len() { rows[i].marked = rows[i].text == s.pages[last].rows[i].text && s.pages[last].rows[i].marked }
+    }
+    if rows != s.pages[last].rows { s.refill(move rows) }
 }
 
 priv fn back(mut s: State, here: Here) needs { Disk, std.os.Libc } {
@@ -397,7 +417,11 @@ priv fn run(mut s: State, mut here: Here, mut kernels: Vec<Kernel>, mut searches
         if !typed(if idle { 500i32 } else { 1i32 }) {
             if idle { refresh_colors(mut s, mut sources, mut g) }
             if measure(mut s, tty) { s.move_by(0) }
-            if std.sys.Clock.wall().ns - read_at > 2_000_000_000 { follow(mut s, mut here); again(mut s, here); read_at = std.sys.Clock.wall().ns }
+            if std.sys.Clock.wall().ns - read_at > 2_000_000_000 {
+                follow(mut s, mut here)
+                if !still_as_read(s.pages[s.pages.len() - 1]) { again(mut s, here) }
+                read_at = std.sys.Clock.wall().ns
+            }
             continue
         }
         let into = std.bytes.Bytes.new()
@@ -429,7 +453,7 @@ priv fn run(mut s: State, mut here: Here, mut kernels: Vec<Kernel>, mut searches
                     }
                     here.only = s.words.clone()
                     here.only_in = dir.clone()
-                    again(mut s, here)
+                    narrow_shown(mut s, here, dir)
                     continue
                 }
                 match k {
@@ -638,7 +662,14 @@ priv fn run(mut s: State, mut here: Here, mut kernels: Vec<Kernel>, mut searches
                             s.move_by(1)
                         } else { s.move_by(page) },
                         "/" => { s.asking = .Find; s.words = "" },
-                        "t" => if place is .Folder(_) { s.asking = .Find; s.words = ""; here.narrowing = true },
+                        "t" => if place is .Folder(_) {
+                            s.asking = .Find
+                            s.words = ""
+                            here.narrowing = true
+                            // The first letter reads the folder anew.
+                            let last = s.pages.len() - 1
+                            s.pages[last].all = []
+                        },
                         "n" => s.find_next(),
                         "." => if place is .Folder(_) { here.hidden = !here.hidden; again(mut s, here) },
                         "P" => if place is .Folder(_) { here.pinned = !here.pinned; again(mut s, here) },

@@ -161,6 +161,24 @@ priv fn play_sound(flag: str, host: str) -> bool needs { Disk } {
     ok
 }
 
+/// The picture the terminal has, where it was put, and the frames since.
+priv struct Drawn { png: std.bytes.Bytes = std.bytes.Bytes.new(), placed: str = "", since: u64 = 0 }
+
+/// What draws a frame. The picture is sent when it, or where it goes, is not
+/// what the terminal has, and every tenth frame since a terminal can lose it;
+/// otherwise the status line alone is.
+priv fn screen_frame(mut had: Drawn, move png: std.bytes.Bytes, cells: (u64, u64), crop: str, size: (u64, u64), status: str) -> str {
+    let (cols, rows) = size
+    let line = "\u{1b}[$rows;1H\u{1b}[2K\u{1b}[2m$status\u{1b}[0m"
+    let placed = "$cols $rows ${cells.0} ${cells.1} $crop"
+    if placed == had.placed && had.since < 9 && png.view_of() == had.png.view_of() { had.since += 1; return line }
+    let out = "\u{1b}_Ga=d,q=2\u{1b}\\\u{1b}[2J\u{1b}[H${placed_region(png.view_of(), cells.0, cells.1, crop)}$line"
+    had.placed = placed
+    had.png = move png
+    had.since = 0
+    out
+}
+
 /// `look screen [--view-only] [HOST]`, until Ctrl-].
 pub fn screen(host: str, view_only: bool) -> u8 needs { All } fails { Failed, std.sys.IoError } {
     if host.starts_with("-") { fail Failed { why: "look screen [--view-only] [HOST]" } }
@@ -172,6 +190,7 @@ pub fn screen(host: str, view_only: bool) -> u8 needs { All } fails { Failed, st
     let mac = false
     let watch = view_only
     let view = ScreenView {}
+    let had = Drawn {}
     let tty: std.os.Fd = std.os.from_raw(0i32)
     defer { let _ = std.os.into_raw(move tty) }
     let before = std.sys.Tty.raw_mode(tty)?
@@ -214,7 +233,7 @@ pub fn screen(host: str, view_only: bool) -> u8 needs { All } fails { Failed, st
         let audio = if host.is_empty() { "" } else if sound_requested { "  Ctrl-S sound off (on)" } else { "  Ctrl-S sound" }
         let grab = if view.grab { " grab" } else { "" }
         let status = cut("$machine  picture $shown  Ctrl-] leaves  $mode$audio  ${view.zoom}%$grab  $said", cols)
-        std.sys.Stdio.write_out("\u{1b}_Ga=d,q=2\u{1b}\\\u{1b}[2J\u{1b}[H${placed_region(bytes.view_of(), cells.0, cells.1, screen_region(view, pixels))}\u{1b}[$rows;1H\u{1b}[2m$status\u{1b}[0m")?
+        std.sys.Stdio.write_out(screen_frame(mut had, move bytes, cells, screen_region(view, pixels), (cols, rows), status))?
         if !typed(1000i32) { continue }
         let into = std.bytes.Bytes.new()
         if std.sys.read_fd_within(0i32, "the terminal", mut into, 0, true)? == 0 { break }
