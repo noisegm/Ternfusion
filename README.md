@@ -21,7 +21,7 @@ git clone --filter=blob:none --no-checkout https://github.com/anomalyco/blood.gi
 BLOOD_SRC="$PWD/.deps/blood" bash build.sh
 ```
 
-On macOS, open `tools/term/build/Blood Terminal.app`. On Linux, run `tools/term/build/app/bterm`. The build keeps the `bterm`, `look` and `keep` executable names so session discovery works. To use an agent, put [ompulse](https://github.com/noisegm/ompulse)'s `out` directory on your PATH before starting the terminal, then run `ompulse chat`.
+On macOS, open `tools/term/build/Blood Terminal.app`. On Linux, run `tools/term/build/app/bterm`. To open a window there, the build needs Clang 19 or later, wgpu-native in `/usr/local` and the headers that [linux-test.sh](tools/term/linux-test.sh) installs. The build keeps the `bterm`, `look` and `keep` executable names so session discovery works. To use an agent, put [ompulse](https://github.com/noisegm/ompulse)'s `out` directory on your PATH before starting the terminal, then run `ompulse chat`.
 
 For the macOS `bterm ctl lua`, `canvas` and `browser draw` commands, [build the Luau helpers](tools/term/native/live/README.md) first. Keep `BLOOD_LIVE_BIN` exported when running `bash build.sh`. The app bundles the bridge, interpreters and renderers and signs the executables. The terminal builds without these optional commands when no helper directory is supplied.
 
