@@ -7,11 +7,20 @@ pub fn reviewing(root: str, base: str) -> Vec<Row> needs { Disk } fails { Failed
     let from = std.text.trim_end(git(root, ["merge-base", base.clone(), "HEAD"])?).clone()
     let out: Vec<Row> = []
     let seen = reviewed(root)
-    for l in std.text.lines(git(root, ["diff", "--name-status", "--no-renames", from.clone()])?) {
-        let p = std.text.splitn(l, "\t", 2)
-        if p.len() != 2 { continue }
-        let read = marked_read(root, seen.view_of(), p[1])
-        out.push(Row { text: plain("${if read { "✓" } else { " " }} ${p[0]}  ${p[1]}"), tone: if read { .Quiet } else { .Plain }, place: .Range { base: from.clone(), path: p[1].clone() } })
+    let changed: Vec<(str, str)> = []
+    let paths: Vec<str> = []
+    // With -z a name is as it is, and not in quotes.
+    let parts = std.text.split(git(root, ["diff", "--name-status", "-z", "--no-renames", from.clone()])?, "\u{0}")
+    let i: u64 = 0
+    while i + 1 < parts.len() {
+        changed.push((parts[i].clone(), parts[i + 1].clone()))
+        paths.push(parts[i + 1].clone())
+        i += 2
+    }
+    let still = marked_read(root, seen.view_of(), paths.view_of())
+    for (how, path) in changed {
+        let read = still.contains(path)
+        out.push(Row { text: plain("${if read { "✓" } else { " " }} $how  $path"), tone: if read { .Quiet } else { .Plain }, place: .Range { base: from.clone(), path: path.clone() } })
     }
     if out.is_empty() { out.push(Row { text: "Nothing differs", tone: .Quiet }) }
     out
@@ -29,27 +38,66 @@ priv fn read_list(root: str) -> str needs { Disk } {
 
 priv fn reviewed(root: str) -> Vec<str> needs { Disk } { std.text.lines(std.sys.Fs.read_text(read_list(root)) ?? "") }
 
+/// A path as the list of marks has it, where every line is a mark.
+priv fn on_one_line(path: str) -> str { path.replace("\n", "\u{0}") }
+
 /// A file is read until it changes, so what it holds is noted with its name.
-priv fn as_read(root: str, path: str) -> str needs { Disk } {
-    let holds = std.text.trim_end(git(root, ["hash-object", "--no-filters", "--", path.clone()]) ?? "gone")
-    "$holds $path"
+/// One Git hashes them all, for a page of many is read again and again.
+priv fn as_read(root: str, paths: [str]) -> Vec<str> needs { Disk } {
+    let args: Vec<str> = ["hash-object", "--no-filters", "--"]
+    let there: Vec<bool> = []
+    for p in paths {
+        let real = std.sys.Fs.resolve(std.path.join(root, p)) ?? ""
+        let got = try std.sys.Fs.stat(real)
+        let held = got is .Ok(s) && s.kind is .File
+        if held { args.push(p.clone()) }
+        there.push(held)
+    }
+    let holds: Vec<str> = []
+    if args.len() > 3 { for h in std.text.lines(git(root, args.view_of()) ?? "") { holds.push(h.clone()) } }
+    let out: Vec<str> = []
+    // One that cannot be read fails them all: then each is asked about alone.
+    if holds.len() != args.len() - 3 && paths.len() > 1 {
+        for p in paths { out.append_move(as_read(root, [p.clone()])) }
+        return out
+    }
+    let next: u64 = 0
+    for i in 0..paths.len() {
+        let hash: str = if there[i] && next < holds.len() { next += 1; holds[next - 1].clone() } else { "gone" }
+        out.push("$hash ${on_one_line(paths[i])}")
+    }
+    out
 }
 
-priv fn marked_read(root: str, seen: [str], path: str) -> bool needs { Disk } {
-    let want = as_read(root, path)
-    for l in seen { if l == want { return true } }
-    false
+/// Which of `paths` were marked read and are as they were then. A path with no
+/// mark is not hashed.
+priv fn marked_read(root: str, seen: [str], paths: [str]) -> Vec<str> needs { Disk } {
+    let noted: Vec<str> = []
+    for path in paths {
+        let name = on_one_line(path)
+        for l in seen {
+            let p = std.text.splitn(l, " ", 2)
+            if p.len() == 2 && p[1] == name { noted.push(path.clone()); break }
+        }
+    }
+    let now = as_read(root, noted.view_of())
+    let out: Vec<str> = []
+    for i in 0..noted.len() {
+        for l in seen { if l == now[i] { out.push(noted[i].clone()); break } }
+    }
+    out
 }
 
 /// Marks a file read, or takes the mark away.
 pub fn toggle_read(root: str, path: str) needs { Disk } fails { Failed } {
-    let want = as_read(root, path)
+    let want = as_read(root, [path.clone()])[0].clone()
+    let name = on_one_line(path)
     let out: str = ""
     let had = false
     for l in reviewed(root) {
         if l == want { had = true; continue }
         let p = std.text.splitn(l, " ", 2)
-        if p.len() == 2 && p[1] != path { out.push("$l\n") }
+        if p.len() == 2 && p[1] != name { out.push("$l\n") }
     }
     if !had { out.push("$want\n") }
     try { std.sys.Fs.write(read_list(root), std.bytes.of_str(out))? } catch { std.sys.IoError { kind, .. } => fail Failed { why: "cannot note it: ${kind.message()}" } }

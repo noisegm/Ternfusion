@@ -206,6 +206,16 @@ pub fn notebook(path: str) -> Vec<Row> needs { Disk } fails { Failed } {
     out
 }
 
+/// What a notebook's rows are read from: the file it leads to, and whether its
+/// lines are numbered.
+priv fn notebook_from(path: str) -> (Option<(u64, i64, u64)>, bool) needs { Disk } {
+    (stamp_of(std.sys.Fs.resolve(path) ?? path.clone()), look_prefs().notebook_lines)
+}
+
+/// Whether the page is a notebook that nothing has written since it was read:
+/// reading one starts Python and writes its pictures out.
+priv fn still_as_read(p: Page) -> bool needs { Disk } { p.place is .Notebook(path) && p.made_from == .Some(notebook_from(path)) }
+
 /// Runs cell `at`, or every code cell when `at` is -1, in the notebook's kernel
 /// and gives the file as it is after.
 priv fn run_cells(mut kernels: Vec<Kernel>, path: str, at: i64) -> str needs { Disk } fails { Failed } {

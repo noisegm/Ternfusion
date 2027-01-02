@@ -378,7 +378,25 @@ pub fn syntax_from(text: str, sources: Vec<(str, str)> = []) -> Syntax {
     s
 }
 
-priv fn depends_on_start(pattern: str) -> bool { found(pattern, "\\G") is .Some(_) || found(pattern, "\\K") is .Some(_) || found(pattern, "-u") is .Some(_) }
+priv fn depends_on_start(pattern: str) -> bool { found(pattern, "\\G") is .Some(_) || found(pattern, "\\K") is .Some(_) || unsets_u(pattern) }
+
+/// Whether a flag group, `(?...)` or `(?...:`, takes `u` away. A `-u` elsewhere,
+/// as in a class or a name, is only letters. A `{{variable}}` in the group may.
+priv fn unsets_u(pattern: str) -> bool {
+    let parts = std.text.split(pattern, "(?")
+    for i in 1..parts.len() {
+        let off = false
+        let u = false
+        for c in std.bytes.of_str(parts[i]).view_of() {
+            if c == 45u8 { off = true }
+            else if c == 117u8 && off { u = true }
+            else if c == 123u8 { return true }
+            else if c == 41u8 || c == 58u8 { if u { return true }; break }
+            else if !(c >= 65u8 && c <= 90u8 || c >= 97u8 && c <= 122u8) { break }
+        }
+    }
+    false
+}
 
 pub fn Syntax.named(s: Syntax, name: str) -> Option<u64> {
     for i in 0..s.contexts.len() { if s.contexts[i].name == name { return .Some(i) } }

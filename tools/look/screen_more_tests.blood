@@ -9,3 +9,16 @@ test "display lists, zoom limits and pointer grab" {
     let (x, y) = screen_map(ScreenView {}, 10, 5, (80, 24), (800, 480))
     assert x < 800 && y < 480
 }
+
+test "a picture the terminal has is not sent again" {
+    let had = Drawn {}
+    let first = screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("one")), (4, 2), "", (80, 24), "picture 1")
+    assert first.contains("\u{1b}[2J") && first.contains("picture 1")
+    let same = screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("one")), (4, 2), "", (80, 24), "picture 2")
+    assert same == "\u{1b}[24;1H\u{1b}[2K\u{1b}[2mpicture 2\u{1b}[0m"
+    for _ in 0..8 { assert !screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("one")), (4, 2), "", (80, 24), "p").contains("\u{1b}[2J") }
+    assert screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("one")), (4, 2), "", (80, 24), "p").contains("\u{1b}[2J")
+    assert screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("two")), (4, 2), "", (80, 24), "p").contains("\u{1b}[2J")
+    assert screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("two")), (4, 2), "x=1,", (80, 24), "p").contains("\u{1b}[2J")
+    assert screen_frame(mut had, std.bytes.Bytes.from_vec(std.bytes.of_str("two")), (4, 2), "x=1,", (80, 30), "p").contains("\u{1b}[2J")
+}

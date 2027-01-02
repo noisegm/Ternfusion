@@ -1,6 +1,15 @@
 /// Narrowing a folder's list to the names that have the typed letters.
 namespace look
 
+/// Shows the folder narrowed to the letters typed so far. The rows it had serve
+/// while letters come, since reading them anew asks Git; `again` renews them.
+priv fn narrow_shown(mut s: State, here: Here, dir: str) needs { Disk, std.os.Libc } {
+    let last = s.pages.len() - 1
+    if s.pages[last].all.is_empty() { again(mut s, here); return }
+    let rows = narrowed(s.pages[last].all.clone(), here, dir)
+    shown_anew(mut s, folder_title(dir, here), move rows)
+}
+
 /// The rows of `dir` that stay: all of them, unless this folder is narrowed.
 priv fn narrowed(move rows: Vec<Row>, here: Here, dir: str) -> Vec<Row> {
     if here.only.is_empty() || here.only_in != dir { return rows }

@@ -47,6 +47,10 @@ pub struct Page {
     pub place: Place
     pub title: str
     pub rows: Vec<Row> = []
+    /// A folder's rows before they are narrowed.
+    pub all: Vec<Row> = []
+    /// What a notebook's rows were read from.
+    pub made_from: Option<(Option<(u64, i64, u64)>, bool)> = .None
     pub search: SearchPhase = .Done
     pub colors: PageColors = PageColors {}
     /// Text is read; in a list, one row is chosen.
@@ -242,7 +246,7 @@ pub fn draw(s: State) -> str {
         }
         if !r.note.is_empty() { out.push("\u{1b}[0;33m  ● ${plain(r.note)}\u{1b}[0m") }
     }
-    let foot = if s.asking == .Say { "${s.label}: ${s.words}▏" } else if s.asking == .Sure { "${s.label}?  y does it" } else if s.asking == .Find { "/${s.words}▏" } else if s.asking == .NewBranch { "New branch: ${s.words}▏" } else if !s.said.is_empty() { plain(s.said) } else { help(p) }
+    let foot = if s.asking == .Say { "${plain(s.label)}: ${s.words}▏" } else if s.asking == .Sure { "${s.label}?  y does it" } else if s.asking == .Find { "/${s.words}▏" } else if s.asking == .NewBranch { "New branch: ${s.words}▏" } else if !s.said.is_empty() { plain(s.said) } else { help(p) }
     line(mut out, s.width, s.height, if s.asking != .Nothing || !s.said.is_empty() { "\u{1b}[33m" } else { "\u{1b}[2m" }, foot)
     out.push("\u{1b}[?2026l")
     out

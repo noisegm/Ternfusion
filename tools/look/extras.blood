@@ -168,10 +168,18 @@ priv fn staged_by(root: str, words: str) -> Step needs { Disk } fails { Failed }
 priv const SETTINGS: [str; 6] = ["commit.gpgsign", "gpg.format", "user.signingkey", "core.sshCommand", "diff.tool", "tag.gpgsign"]
 
 pub fn git_settings(root: str) -> Vec<Row> needs { Disk } {
+    // One Git for all of them, since the page is read again and again.
+    let names: Vec<str> = []
+    for key in SETTINGS { names.push(std.text.lower(key)) }
+    let all = git(root, ["config", "-z", "--get-regexp", "^(${std.text.join(names, "|")})$$"]) ?? ""
     let out: Vec<Row> = []
     for key in SETTINGS {
-        let got = try git(root, ["config", "--get", key.clone()])
-        let value: str = match got { .Ok(v) => std.text.trim_end(v).clone(), .Err(_) => "" }
+        let value: str = ""
+        // Git gives names in small letters, and the last of a name holds.
+        for held in std.text.split(all, "\u{0}") {
+            let p = std.text.splitn(held, "\n", 2)
+            if p.len() > 0 && p[0] == std.text.lower(key) { value = if p.len() == 2 { std.text.trim_end(p[1]).clone() } else { "" } }
+        }
         out.push(Row { text: plain("$key = $value"), place: .Setting(key.clone()) })
     }
     out
