@@ -35,6 +35,9 @@ const env = {
   TERM: "xterm-256color",
 };
 for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_EDITOR"]) delete env[k];
+// A person who turned this on is not shown notes read from releases; the test of
+// them serves its own from a file.
+delete env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC;
 const names = [];
 after(() => {
   for (const n of names) spawnSync(KEEP, ["end", n], { env });
